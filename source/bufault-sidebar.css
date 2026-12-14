@@ -1,0 +1,17 @@
+
+.home-sidebar-container .sticky-container {--plum:#bc4356}
+.home-sidebar-container .sticky-container :is(.sidebar-content,.sidebar-links){
+ background:linear-gradient(145deg,#ed8a9620,transparent 48%,#538bb51a),color-mix(in srgb,var(--background-color,Canvas) 88%,transparent);
+ backdrop-filter:blur(16px);border:1px solid #bd809540;border-radius:20px;
+ box-shadow:0 8px 25px #152f5012}
+.home-sidebar-container .sidebar-content .avatar {position:relative}
+.home-sidebar-container .sidebar-content .avatar:after {content:"✿";position:absolute;left:calc(50% + 21px);bottom:-3px;background:#fff5e9;color:#b53243;border-radius:50%;width:24px;line-height:24px;text-align:center}
+.home-sidebar-container .sidebar-content .avatar img {border-radius:50%;object-fit:cover;box-shadow:0 0 0 3px #fff8,0 0 0 5px #cd677682}
+.home-sidebar-container .sidebar-content .author:after {content:"慢慢来，比较快。";text-align:center;font-size:13px;margin-top:4px;opacity:.84}
+.home-sidebar-container .sidebar-links .site-info .announcement {white-space:normal;line-height:1.7;font-size:13px}
+.home-sidebar-container .sidebar-links a.links {border-radius:11px;min-height:40px}
+.home-sidebar-container .sidebar-links a.links i {color:var(--plum)}
+.home-sidebar-container .sidebar-links a.links:is(:hover,:focus-visible) {background:#cf637524;color:inherit}
+@media(prefers-reduced-motion:no-preference){
+.home-sidebar-container .sidebar-content .avatar img {transition:transform .28s ease}
+.home-sidebar-container .sidebar-content .avatar img:hover {transform:translateY(-4px) rotate(-5deg) scale(1.06)}}

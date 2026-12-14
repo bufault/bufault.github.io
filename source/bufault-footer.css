@@ -1,0 +1,14 @@
+footer.footer#night-note {
+ display:grid;justify-items:center;text-align:center;margin-top:32px;
+ background:radial-gradient(ellipse at 50% 25%,#503046aa,transparent 55%),linear-gradient(180deg,#242942ed,#15192e);
+ background-color:#171c32!important;color:#fff2df;
+ padding:24px 12px 30px;border-top:1px solid #e8ab9f66;
+}
+#night-note img {width:min(360px,94vw);height:auto;display:block;
+ mask-image:radial-gradient(ellipse 40% 51% at 50% 48%,black 66%,transparent 100%);
+}
+#night-note p{font-size:clamp(14px,2vw,17px);letter-spacing:.035em;margin:8px 0 12px;text-shadow:0 0 12px #ffb58766}
+#night-note span{color:#f39b9d;font-size:.8em}
+#night-note small{color:#c0c7df;font-size:13px;line-height:1.8}
+#night-note a{color:inherit}
+#night-note a:hover{color:#ffb5ad;text-decoration:underline}

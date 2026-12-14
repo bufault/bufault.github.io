@@ -1,0 +1,12 @@
+.DS_Store
+Thumbs.db
+db.json
+*.log
+node_modules/
+public/
+.deploy*/
+_multiconfig.yml
+# Unused wallpaper drafts
+/source/images/banner-furina.jpg
+/source/images/banner-hutao.jpg
+/source/images/sakura-bay.png

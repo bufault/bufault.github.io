@@ -1,0 +1,24 @@
+#bf-about{--rose:color-mix(in srgb,currentColor 40%,#e65770);--line:#a48ba739;font-size:15px;line-height:1.75;text-align:left}
+#bf-about .bf-sky{background:linear-gradient(90deg,#0d142bec,transparent 67%),url(/images/hutao-m3m98y.png) 58% 32%/cover;color:#fff;border-radius:20px;padding:clamp(24px,5vw,54px);text-shadow:0 2px 8px #101429}
+#bf-about .bf-sky img{display:block;margin:0;width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid #ffefd9;box-shadow:0 0 20px #ffbf8366}
+#bf-about .bf-name{font-size:clamp(32px,5vw,48px);font-weight:750;line-height:1.4;margin-top:10px;letter-spacing:-.03em}
+#bf-about .bf-motto{color:#ffdbab;letter-spacing:.13em;margin-top:12px}
+#bf-about .bf-intro{display:flex;gap:20px;align-items:center;margin:26px 4px 32px}
+#bf-about nav{display:flex;gap:10px;flex-shrink:0}
+#bf-about nav a{padding:9px 15px;border-radius:12px;text-decoration:none;background:#283e5a;color:white;font-size:14px}
+#bf-about nav a:hover{background:#99344a}
+#bf-about .bf-grid{display:grid;grid-template-columns:1fr 1.2fr;gap:20px}
+#bf-about section{border:1px solid var(--line);border-radius:18px;padding:24px;background:linear-gradient(145deg,#db677410,transparent 65%)}
+#bf-about section+section{background:linear-gradient(145deg,#648dc317,transparent)}
+#bf-about h2{margin:0 0 22px;font-size:20px;border:0;padding:0}
+#bf-about h2:before{content:"✦";color:var(--rose);margin-right:10px}
+#bf-about b{display:block;font-size:16px}
+#bf-about .bf-row{display:flex;align-items:center;gap:14px;padding:16px 0}
+#bf-about .bf-row+.bf-row{border-top:1px solid var(--line)}
+#bf-about .bf-row i{width:42px;flex:none;text-align:center;font-size:21px;line-height:42px;border-radius:14px;background:#d3687916;color:var(--rose)}
+#bf-about .bf-path{margin-left:6px;border-left:1px solid #c67d8c85}
+#bf-about .bf-path>div{position:relative;padding-left:22px;margin-bottom:18px}
+#bf-about .bf-path>div:last-child{margin-bottom:0}
+#bf-about .bf-path>div:before{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:#c5556c;box-shadow:0 0 0 4px #c5556c22;left:-5px;top:9px}
+#bf-about small{color:var(--rose);font-size:13px;font-weight:600}
+@media(max-width:800px){#bf-about .bf-grid{grid-template-columns:1fr}#bf-about .bf-intro{flex-direction:column;align-items:start}#bf-about section{padding:18px}#bf-about .bf-sky{background-position:47% center;padding:18px;font-size:13px}#bf-about .bf-sky img{width:56px;height:56px}}
