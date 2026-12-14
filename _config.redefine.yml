@@ -217,6 +217,9 @@ navbar:
     Home: 
       path: / 
       icon: fa-regular fa-house # can be empty
+    学习笔记:
+      path: /notes/
+      icon: fa-solid fa-book-bookmark
     归档:
       path: /archives/
       icon: fa-solid fa-box-archive
@@ -269,6 +272,9 @@ home:
     announcement: "学习公告 · 记录 Java、C++ 与算法练习"
     show_on_mobile: true # Whether to show sidebar navigation on mobile sheet menu
     links:
+      学习笔记:
+        path: /notes/
+        icon: fa-solid fa-book-bookmark
       笔记归档:
         path: /archives/
         icon: fa-solid fa-book-open

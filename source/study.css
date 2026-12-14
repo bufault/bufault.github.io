@@ -1,0 +1,23 @@
+#study-index{--rule:#8997ae45;line-height:1.6;text-align:left}
+#study-index [hidden]{display:none!important}
+#study-index .study-tools,#study-index summary{display:flex;align-items:center;gap:12px}
+#study-index .study-tools{margin:18px 0 26px}
+#study-index input,#study-index button{height:44px;border:1px solid var(--rule);border-radius:12px;padding:0 14px;color:inherit;background:#7da3cb0e;font:inherit}
+#study-index input{min-width:0;flex:1}
+#study-index button{cursor:pointer;font-size:14px}
+#study-index details{border:1px solid var(--rule);border-radius:18px;margin:0 0 16px;padding:0 clamp(14px,3vw,26px);background:linear-gradient(110deg,var(--wash),transparent 74%);--wash:#518abd16;--tone:#477ba6}
+#study-index details:nth-of-type(2){--wash:#d0586b16;--tone:#bf4a66}
+#study-index details:nth-of-type(3){--wash:#9773c11a;--tone:#8561ac}
+#study-index summary{list-style:none;cursor:pointer;padding:18px 0;margin:0}
+#study-index summary::-webkit-details-marker{display:none}
+#study-index summary i{color:var(--tone);background:var(--wash);font-size:18px;line-height:38px;text-align:center;width:38px;border-radius:12px}
+#study-index summary small{margin-left:auto;font-size:13px}
+#study-index summary:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 4px}
+#study-index details[open] summary:after{transform:rotate(225deg)}
+#study-index .study-empty{padding:0 0 18px;font-size:14px;opacity:.8}
+#study-index .study-row{display:block;border-top:1px solid var(--rule);padding:15px 0;color:inherit;text-decoration:none;overflow-wrap:anywhere}
+#study-index .study-row:hover strong{color:var(--tone)}
+#study-index time{float:right;margin-left:10px;font-size:13px}
+#study-index .study-row span{font-size:13px;margin-right:8px;opacity:.8}
+#study-index .study-all{display:inline-block;margin-top:10px;font-size:14px}
+@media(max-width:540px){#study-index time{float:none;display:block;margin:0}#study-index input{font-size:16px;padding:0 9px}#study-index button{padding:0 9px}}
