@@ -1,0 +1,14 @@
+*{box-sizing:border-box}body{margin:0;background:#eef2f8;color:#23364e;font:16px/1.65 system-ui,sans-serif}main{max-width:800px;margin:auto;padding:20px clamp(12px,4vw,32px) 60px}
+nav,header,.line,.bar,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+a,summary{color:#325e85;text-decoration:none;font-weight:600;font-size:14px;cursor:pointer}
+header{margin:20px 0 0;padding:20px;background:linear-gradient(90deg,#101b37ed,#18284893),url(/images/hutao-m3m98y.png) center 33%/cover;color:white;border-radius:20px 20px 0 0}
+h1{font-size:23px;margin:0}small{font-size:12px;color:#ffedcd;text-align:right;max-width:60%}
+article,details{background:white;padding:16px;border-radius:0 0 20px 20px;box-shadow:0 8px 36px #1828450b}
+button,input,select,textarea{font:inherit;color:inherit;background:transparent;min-width:0;border:0;border-radius:9px;padding:8px;min-height:44px}
+input,textarea{width:100%}#title{font-size:21px;font-weight:650;margin-bottom:8px}
+select,#tags,button{background:#edf2f7}select{flex-shrink:0}.bar{justify-content:start;margin-top:14px;flex-wrap:wrap}
+button{font-size:14px;cursor:pointer;padding:8px 12px}.bar button{background:transparent;color:#38658b}
+textarea{display:block;min-height:36vh;line-height:1.8;resize:vertical;margin:6px 0 12px;border-block:1px solid #899ab433;border-radius:0}
+#copy{background:#a63651;color:white;font-weight:600;padding-inline:18px}
+details{margin-top:16px;border-radius:15px;font-size:14px}code{overflow-wrap:anywhere}
+@media(prefers-color-scheme:dark){body{background:#101726;color:#e7edf7;color-scheme:dark}article,details{background:#1b283d}select,#tags,button{background:#283a52}a,summary,.bar button{color:#abd8ff}}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>写笔记 · bufault</title><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script></head>
+<body><main>
+<nav><a href="/notes/">‹ 学习笔记</a><a href="https://github.com/bufault/bufault.github.io/tree/main/source/_posts" target="_blank" rel="noopener">修改已发布文章 ↗</a></nav>
+<header><h1>写笔记</h1><small id="status" role="status">草稿仅保存在此浏览器</small></header>
+<article>
+<input id="title" placeholder="今天想记下什么？" aria-label="笔记标题" maxlength="100">
+<div class="line"><select id="kind" aria-label="笔记分类"><option>知识点笔记</option><option>错题记录</option><option>阶段总结</option></select>
+<input id="tags" aria-label="标签" placeholder="标签，用逗号分隔"></div>
+<div class="bar"><button id="tpl">插入模板</button><button id="heading">标题</button><button id="code">代码块</button></div>
+<textarea id="body" aria-label="Markdown 正文" placeholder="用自己的话写下思路，支持 Markdown…" spellcheck="false"></textarea>
+<footer><button id="clear">新建</button><button id="copy">复制全文，准备发布</button></footer>
+</article>
+<details id="publish"><summary>如何发布到博客？</summary>
+<p>① 复制全文后，用 bufault 登录 GitHub。新建文件时，若文件名为空，填入 <code id="name"></code>。</p>
+<p>② 在编辑区粘贴全文，点 Commit changes，确认提交到 main。仓库和博客均公开，别写入密码或个人隐私。</p>
+<a id="open" target="_blank" rel="noopener">去 GitHub 新建文章 ↗</a>
+<p>③ 等待自动部署后，在学习笔记目录查看。下次写另一篇时点「新建」。</p>
+<summary-copy hidden><textarea id="manual" aria-label="手动复制全文" readonly></textarea></summary-copy>
+</details>
+</main></body></html>

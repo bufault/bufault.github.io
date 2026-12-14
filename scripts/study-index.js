@@ -16,5 +16,5 @@ hexo.extend.filter.register('after_render:html', html => {
     })
     return '<details open><summary><i aria-hidden="true" class="fa-solid fa-'+icon+'"></i><b>'+name+'</b><small>'+rows.length+' 篇</small></summary>'+ (rows.join('') || '<div class="study-empty">'+help+' · 暂无笔记</div>')+'</details>'
   })
-  return html.replace(marker,()=>'<div id="study-index"><div class="study-tools"><input type="search" placeholder="搜索标题或标签" aria-label="搜索标题或标签"><button type="button">全部收起</button></div><div role="status" hidden>没有匹配的笔记，试试其他关键词。</div>'+blocks.join('')+'<a class="study-all" href="/archives/">查看全部文章归档 →</a></div>')
+  return html.replace(marker,()=>'<div id="study-index"><a href="/write/" data-no-swup target="_blank" rel="noopener" style="display:inline-block;background:#294661;color:white;padding:10px 20px;border-radius:12px;text-decoration:none">＋ 写笔记</a><div class="study-tools"><input type="search" placeholder="搜索标题或标签" aria-label="搜索标题或标签"><button type="button">全部收起</button></div><div role="status" hidden>没有匹配的笔记，试试其他关键词。</div>'+blocks.join('')+'<a class="study-all" href="/archives/">查看全部文章归档 →</a></div>')
 })
