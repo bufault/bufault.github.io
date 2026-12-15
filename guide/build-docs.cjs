@@ -9,6 +9,7 @@ const hljs = require('highlight.js')
 
 const ROOT = process.cwd()
 const POSTS_DIR = path.join(ROOT, 'source', '_posts')
+const OUTLINE_FILE = path.join(ROOT, 'source', '_data', 'docs-outline.yml')
 const ASSET_DIR = path.join(ROOT, 'guide', 'assets')
 const OUT_DIR = path.join(ROOT, 'public', 'docs')
 const GROUPS = ['知识点笔记', '错题记录', '阶段总结']
@@ -18,6 +19,10 @@ const escapeHtml = value => String(value ?? '')
   .replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;')
+
+const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)
+const chapterFallbackId = (title, index) => 'ch-' + crypto.createHash('sha1').update(`${index}:${title}`).digest('hex').slice(0, 8)
+const noteId = file => 'note-' + crypto.createHash('sha1').update(file).digest('hex').slice(0, 10)
 
 const markdown = new MarkdownIt({
   html: false,
@@ -86,28 +91,54 @@ function readNotes() {
     if (Number.isFinite(timestamp) && timestamp > Date.now()) continue
 
     const tags = [data.tags ?? []].flat(Infinity).map(tag => String(tag).trim()).filter(Boolean)
-    const subject = String(data.subject || tags[0] || '综合')
     const title = String(data.title || path.parse(relative).name).replace(/[\r\n]/g, ' ')
     const body = raw.slice(match[0].length)
       .replace(/<!--\s*more\s*-->/gi, '')
       .replace(/^\r?\n/, '')
     const html = markdown.render(body)
-    const order = Number(data.order ?? 9999)
     const searchBody = body.replace(/data:[^)\s]+/g, ' ')
     notes.push({
       file: relative.replaceAll('\\', '/'),
+      id: noteId(relative.replaceAll('\\', '/')),
       title,
-      subject,
       type,
       tags,
       date: dateText(data.date),
-      timestamp: Number.isFinite(timestamp) ? timestamp : 0,
-      order: Number.isFinite(order) ? order : 9999,
       html,
-      search: [title, subject, type, ...tags, searchBody].join(' ').toLowerCase(),
+      search: [title, type, ...tags, searchBody].join(' ').toLowerCase(),
     })
   }
   return notes
+}
+
+function readOutline() {
+  if (!fs.existsSync(OUTLINE_FILE)) return []
+  const raw = fs.readFileSync(OUTLINE_FILE, 'utf8').replace(/^\uFEFF/, '')
+  let data
+  try {
+    data = yaml.load(raw, { schema: yaml.JSON_SCHEMA }) || {}
+  } catch (error) {
+    throw new Error(`无法解析 ${path.relative(ROOT, OUTLINE_FILE)}：${error.message}`)
+  }
+  const entries = Array.isArray(data.chapters) ? data.chapters : []
+  const usedIds = new Set()
+  return entries.map((entry, index) => {
+    const object = entry && typeof entry === 'object' ? entry : { title: entry }
+    const title = String(object.title || object.name || '未命名章节').trim() || '未命名章节'
+    const baseId = safeId(object.id) ? object.id : chapterFallbackId(title, index)
+    let id = baseId
+    let suffix = 2
+    while (usedIds.has(id)) id = `${baseId}-${suffix++}`
+    usedIds.add(id)
+    const refs = Array.isArray(object.notes) ? object.notes : []
+    return {
+      id,
+      title,
+      notes: refs
+        .filter(file => typeof file === 'string' && file.trim())
+        .map(file => file.trim().replaceAll('\\', '/')),
+    }
+  })
 }
 
 function editHref(file) {
@@ -121,23 +152,27 @@ const badgeClass = type => ({
   '阶段总结': 'badge-summary',
 }[type] || 'badge-knowledge')
 
-function makeChapters(notes) {
-  const grouped = new Map()
-  for (const note of notes) {
-    if (!grouped.has(note.subject)) grouped.set(note.subject, [])
-    grouped.get(note.subject).push(note)
+function makeChapters(notes, outline) {
+  const byFile = new Map(notes.map(note => [note.file, note]))
+  const usedFiles = new Set()
+  const chapters = []
+  for (const item of outline) {
+    const chapterNotes = []
+    for (const file of item.notes) {
+      if (usedFiles.has(file)) continue
+      const note = byFile.get(file)
+      if (!note) continue
+      usedFiles.add(file)
+      chapterNotes.push({ ...note, search: `${item.title} ${note.search}`.toLowerCase() })
+    }
+    if (!chapterNotes.length) continue
+    chapters.push({ id: item.id, title: item.title, notes: chapterNotes })
   }
-  const chapters = [...grouped.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, 'zh'))
-    .map(([title, chapterNotes], index) => {
-      chapterNotes.sort((a, b) => a.order - b.order || a.timestamp - b.timestamp || a.title.localeCompare(b.title, 'zh'))
-      const chapter = { number: String(index + 1), no: index + 1, title, notes: chapterNotes }
-      chapter.notes.forEach((note, noteIndex) => {
-        note.no = noteIndex + 1
-        note.id = `e-${chapter.no}-${note.no}`
-      })
-      return chapter
-    })
+  chapters.forEach((chapter, index) => {
+    chapter.no = index + 1
+    chapter.number = String(chapter.no)
+    chapter.notes.forEach((note, noteIndex) => { note.no = noteIndex + 1 })
+  })
   return chapters
 }
 
@@ -162,18 +197,18 @@ function sidebarHtml(chapters, tags) {
       <div class="gt">章节 <small>点击筛选</small></div>
       <div class="sec-list" id="sectionFilters">
         <button class="sec-all" id="allSections" type="button" aria-pressed="true"><span>全部章节</span><i id="allCount">${chapters.reduce((sum, chapter) => sum + chapter.notes.length, 0)}</i></button>
-        ${chapters.map(chapter => `<div class="toc-chapter" data-sec="${chapter.number}">
+        ${chapters.map(chapter => `<div class="toc-chapter" data-sec="${escapeHtml(chapter.id)}">
           <div class="toc-row">
-            <button class="toc-chapter-btn" type="button" data-sec="${chapter.number}" aria-pressed="false"><span class="sn">${chapter.no}.</span><span class="st">${escapeHtml(chapter.title)}</span><i class="cnt">${chapter.notes.length}</i></button>
-            <button class="fold-btn" type="button" data-fold="${chapter.number}" aria-label="展开 ${escapeHtml(chapter.title)}" aria-expanded="false" aria-controls="sub-${chapter.number}"><span class="fold">▸</span></button>
+            <button class="toc-chapter-btn" type="button" data-sec="${escapeHtml(chapter.id)}" aria-pressed="false"><span class="sn">${chapter.no}.</span><span class="st">${escapeHtml(chapter.title)}</span><i class="cnt">${chapter.notes.length}</i></button>
+            <button class="fold-btn" type="button" data-fold="${escapeHtml(chapter.id)}" aria-label="展开 ${escapeHtml(chapter.title)}" aria-expanded="false" aria-controls="sub-${escapeHtml(chapter.id)}"><span class="fold">▸</span></button>
           </div>
-          <div class="toc-sub" id="sub-${chapter.number}" data-sub="${chapter.number}" hidden>
-            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.id}" href="?sec=${chapter.number}#${note.id}"><span class="in">${note.no}</span><span>${escapeHtml(note.title)}</span></a>`).join('\n            ')}
+          <div class="toc-sub" id="sub-${escapeHtml(chapter.id)}" data-sub="${escapeHtml(chapter.id)}" hidden>
+            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.id}" href="?sec=${encodeURIComponent(chapter.id)}#${note.id}"><span class="in">${note.no}</span><span>${escapeHtml(note.title)}</span></a>`).join('\n            ')}
           </div>
         </div>`).join('\n        ')}
       </div>
     </div>`
-    : '<div class="side-group"><div class="gt">章节</div><p class="side-empty">还没有已发布的笔记。</p></div>'
+    : '<div class="side-group"><div class="gt">章节</div><p class="side-empty">还没有已编排的笔记。</p></div>'
   const tagGroup = tags.length
     ? `<div class="side-group">
       <div class="gt">标签 <small>可多选</small></div>
@@ -195,9 +230,9 @@ function sidebarHtml(chapters, tags) {
 }
 
 function cardsHtml(chapters) {
-  return chapters.map(chapter => `<section class="chapter-block" data-sec="${chapter.number}">
+  return chapters.map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
     <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
-    ${chapter.notes.map(note => `<article class="card" id="${note.id}" data-sec="${chapter.number}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
+    ${chapter.notes.map(note => `<article class="card" id="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
       <header class="card-head">
         <span class="card-no">${note.no}</span>
         <h3>${escapeHtml(note.title)}</h3>
@@ -244,6 +279,7 @@ ${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知
     <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索" hidden>×</button>
   </form>
   <div class="top-actions">
+    <a class="top-link" href="/write/?view=arrange" target="_blank" rel="noopener">编排</a>
     <a class="top-link guide-link" href="/docs/writing.html">写作指南</a>
     <a class="top-link write-link" href="/write/" target="_blank" rel="noopener">写笔记</a>
     <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
@@ -265,7 +301,7 @@ ${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知
       </div>
       <div class="empty" id="empty"${total ? ' hidden' : ''}>
         <h2 id="emptyTitle">${total ? '没有符合条件的学习笔记' : '还没有可以显示的学习笔记'}</h2>
-        <p>在笔记工坊写一篇「知识点笔记」「错题记录」或「阶段总结」，发布后会自动出现在这里。</p>
+        <p>在笔记工坊写一篇「知识点笔记」「错题记录」或「阶段总结」，发布后到「编排」把它放进章节。</p>
         <div class="doc-links"><a href="/write/" target="_blank" rel="noopener">去写笔记</a><a href="/docs/writing.html">查看写作说明</a></div>
       </div>
       <div id="chapters">
@@ -294,6 +330,7 @@ ${pageHead('写作与归档 · 学习手册', '学习手册的写作、发布与
   <span class="page-label">写作与归档</span>
   <div class="top-actions">
     <a class="top-link" href="/docs/">← 返回手册</a>
+    <a class="top-link" href="/write/?view=arrange" target="_blank" rel="noopener">编排</a>
     <a class="top-link write-link" href="/write/" target="_blank" rel="noopener">写笔记</a>
     <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
   </div>
@@ -306,8 +343,10 @@ ${pageHead('写作与归档 · 学习手册', '学习手册的写作、发布与
 }
 
 function main() {
-  const notes = readNotes()
-  const chapters = makeChapters(notes)
+  const eligibleNotes = readNotes()
+  const outline = readOutline()
+  const chapters = makeChapters(eligibleNotes, outline)
+  const notes = chapters.flatMap(chapter => chapter.notes)
   const tags = makeTags(notes)
   const css = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.css'))
   const js = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.js'))
@@ -319,7 +358,7 @@ function main() {
   fs.writeFileSync(path.join(OUT_DIR, 'knowledge.js'), js)
   fs.writeFileSync(path.join(OUT_DIR, 'index.html'), indexHtml(notes, chapters, tags, version))
   fs.writeFileSync(path.join(OUT_DIR, 'writing.html'), writingHtml(version))
-  console.log(`docs: ${notes.length} notes, ${chapters.length} chapters -> public/docs/`)
+  console.log(`docs: ${notes.length} notes, ${chapters.length} chapters (${eligibleNotes.length} eligible, ${outline.length} outline chapters) -> public/docs/`)
 }
 
 main()

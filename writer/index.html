@@ -3,15 +3,30 @@
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>笔记工坊 · bufault</title><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script></head>
-<body><header><a href="/notes/"><img src="/images/avatar.jpg" alt="">笔记工坊</a><button id="files">笔记库</button><button id="new">新建</button><button id="auth">连接 GitHub</button><button class="main" id="publish">公开发布</button></header>
-<main><section class="meta">
+<body><header><a href="/notes/"><img src="/images/avatar.jpg" alt="">笔记工坊</a><button id="files">笔记库</button><button id="new">新建</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button class="main" id="publish">公开发布</button></header>
+<main id="editorMain"><section class="meta">
 <input id="title" placeholder="给笔记起个标题" aria-label="标题">
 <div class="row"><select id="kind" aria-label="类型"><option>知识点笔记</option><option>错题记录</option><option>阶段总结</option><option>普通文章</option></select>
-<input id="subject" placeholder="学科，如 Java" aria-label="学科"><input id="tags" placeholder="标签，用逗号分隔" aria-label="标签"><input id="order" type="number" placeholder="排序" aria-label="排序，小数值在前"></div>
+<input id="tags" placeholder="标签，用逗号分隔" aria-label="标签"></div>
 </section>
 <div class="tools"><button id="tpl">模板</button><button id="heading">标题</button><button id="bold">加粗</button><button id="code">代码</button><button id="picture">图片</button><input hidden type="file" id="pick" accept="image/jpeg,image/png,image/webp"><button id="switch">预览</button></div>
 <div id="paper"><textarea id="body" spellcheck="false" placeholder="开始写 Markdown，也可以粘贴截图…" aria-label="正文"></textarea><article id="view" aria-label="预览"></article></div>
 <footer><span id="status" role="status"></span><button id="copy">复制全文</button><button id="cloud">存到私有仓库</button></footer>
+</main>
+<main id="arrangeMain" hidden>
+<div class="arrange-head"><div><h1>目录编排</h1><p class="arrange-sub">拖动章节和笔记，或使用 ↑ ↓ 与「移动到章节」，决定学习手册里出现的章节与顺序。空章节会保留在这里，放进笔记后才会出现在学习手册；没放进章节的笔记不会显示。</p></div>
+<div class="arrange-actions"><button id="arrangeRefresh" type="button" data-action="refresh">刷新</button><button id="arrangeUndo" type="button" data-action="undo" disabled>撤销</button><button class="main" id="arrangeSave" type="button" data-action="save" disabled>保存编排</button></div></div>
+<div id="arrangeStatus" role="status"></div>
+<div id="arrangeNotice" hidden></div>
+<div id="arrangeWorkspace" hidden>
+<div id="arrangeChapters"></div>
+<button id="arrangeAdd" type="button" data-action="add-chapter">＋ 新建章节</button>
+<section class="arrange-candidates-section"><div class="arrange-section-head"><h2>未编排</h2><small id="arrangeCandidateCount"></small></div>
+<p class="arrange-hint">这些笔记符合分类，但还不在学习手册里。拖进章节，或在「移动到章节」里选择，才会出现；不放进来的继续保持不显示。</p>
+<div class="arrange-notes" id="arrangeCandidates" data-notes-list="candidates"></div>
+<p class="arrange-empty" id="arrangeCandidatesEmpty">没有待编排的笔记。</p></section>
+<div class="arrange-foot"><a href="/docs/" target="_blank" rel="noopener">打开学习手册 ↗</a></div>
+</div>
 </main>
 <dialog id="box"><button id="close">关闭</button><h2 id="caption"></h2>
 <section id="settings"><p>只在自己的设备上使用。默认令牌只在当前页面内存中使用，刷新后重新连接。勾选「记住此设备」后，令牌保存在本机浏览器里，下次打开自动连接；公共电脑不要勾选。请勿将令牌写入笔记或聊天。</p>
