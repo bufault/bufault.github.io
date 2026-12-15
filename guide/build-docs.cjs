@@ -1,0 +1,325 @@
+'use strict'
+
+const fs = require('node:fs')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const yaml = require('js-yaml')
+const MarkdownIt = require('markdown-it')
+const hljs = require('highlight.js')
+
+const ROOT = process.cwd()
+const POSTS_DIR = path.join(ROOT, 'source', '_posts')
+const ASSET_DIR = path.join(ROOT, 'guide', 'assets')
+const OUT_DIR = path.join(ROOT, 'public', 'docs')
+const GROUPS = ['知识点笔记', '错题记录', '阶段总结']
+
+const escapeHtml = value => String(value ?? '')
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+
+const markdown = new MarkdownIt({
+  html: false,
+  linkify: true,
+  breaks: false,
+  highlight(code, language) {
+    if (language && hljs.getLanguage(language)) {
+      try {
+        return hljs.highlight(code, { language, ignoreIllegals: true }).value
+      } catch {}
+    }
+    return markdown.utils.escapeHtml(code)
+  },
+})
+
+const defaultLinkOpen = markdown.renderer.rules.link_open || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options))
+markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  const href = tokens[idx].attrGet('href') || ''
+  if (/^https?:/i.test(href)) {
+    tokens[idx].attrSet('target', '_blank')
+    tokens[idx].attrSet('rel', 'noopener noreferrer')
+  }
+  return defaultLinkOpen(tokens, idx, options, env, self)
+}
+const defaultImage = markdown.renderer.rules.image
+markdown.renderer.rules.image = (tokens, idx, options, env, self) => {
+  tokens[idx].attrSet('loading', 'lazy')
+  tokens[idx].attrSet('decoding', 'async')
+  return defaultImage(tokens, idx, options, env, self)
+}
+
+function walkMarkdown(dir, prefix = '') {
+  if (!fs.existsSync(dir)) return []
+  const files = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+    const fullPath = path.join(dir, entry.name)
+    if (entry.isDirectory()) files.push(...walkMarkdown(fullPath, relative))
+    else if (/\.md$/i.test(entry.name)) files.push(relative)
+  }
+  return files
+}
+
+function dateText(value) {
+  if (!value) return ''
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  return String(value).replace(/T.*$/, '').slice(0, 10)
+}
+
+function readNotes() {
+  const notes = []
+  for (const relative of walkMarkdown(POSTS_DIR)) {
+    const raw = fs.readFileSync(path.join(POSTS_DIR, relative), 'utf8').replace(/^\uFEFF/, '')
+    const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/)
+    if (!match) continue
+    let data
+    try {
+      data = yaml.load(match[1], { schema: yaml.JSON_SCHEMA }) || {}
+    } catch {
+      continue
+    }
+    const categories = [data.categories ?? []].flat(Infinity).map(String)
+    const type = GROUPS.find(group => categories.includes(group))
+    if (!type || data.hidden || data.password || data.published === false || data.docs === false) continue
+    const timestamp = Date.parse(data.date ?? '')
+    if (Number.isFinite(timestamp) && timestamp > Date.now()) continue
+
+    const tags = [data.tags ?? []].flat(Infinity).map(tag => String(tag).trim()).filter(Boolean)
+    const subject = String(data.subject || tags[0] || '综合')
+    const title = String(data.title || path.parse(relative).name).replace(/[\r\n]/g, ' ')
+    const body = raw.slice(match[0].length)
+      .replace(/<!--\s*more\s*-->/gi, '')
+      .replace(/^\r?\n/, '')
+    const html = markdown.render(body)
+    const order = Number(data.order ?? 9999)
+    const searchBody = body.replace(/data:[^)\s]+/g, ' ')
+    notes.push({
+      file: relative.replaceAll('\\', '/'),
+      title,
+      subject,
+      type,
+      tags,
+      date: dateText(data.date),
+      timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+      order: Number.isFinite(order) ? order : 9999,
+      html,
+      search: [title, subject, type, ...tags, searchBody].join(' ').toLowerCase(),
+    })
+  }
+  return notes
+}
+
+function editHref(file) {
+  if (!file.includes('/')) return `/write/?edit=${encodeURIComponent(file)}`
+  return `https://github.com/bufault/bufault.github.io/edit/main/source/_posts/${file.split('/').map(encodeURIComponent).join('/')}`
+}
+
+const badgeClass = type => ({
+  '知识点笔记': 'badge-knowledge',
+  '错题记录': 'badge-mistake',
+  '阶段总结': 'badge-summary',
+}[type] || 'badge-knowledge')
+
+function makeChapters(notes) {
+  const grouped = new Map()
+  for (const note of notes) {
+    if (!grouped.has(note.subject)) grouped.set(note.subject, [])
+    grouped.get(note.subject).push(note)
+  }
+  const chapters = [...grouped.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'zh'))
+    .map(([title, chapterNotes], index) => {
+      chapterNotes.sort((a, b) => a.order - b.order || a.timestamp - b.timestamp || a.title.localeCompare(b.title, 'zh'))
+      const chapter = { number: String(index + 1), no: index + 1, title, notes: chapterNotes }
+      chapter.notes.forEach((note, noteIndex) => {
+        note.no = noteIndex + 1
+        note.id = `e-${chapter.no}-${note.no}`
+      })
+      return chapter
+    })
+  return chapters
+}
+
+function makeTags(notes) {
+  const counts = new Map()
+  for (const note of notes) for (const tag of note.tags) counts.set(tag, (counts.get(tag) || 0) + 1)
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh'))
+}
+
+function sidebarHtml(chapters, tags) {
+  const types = GROUPS.filter(type => chapters.some(chapter => chapter.notes.some(note => note.type === type)))
+  const typeGroup = types.length
+    ? `<div class="side-group">
+      <div class="gt">笔记类型 <small>可多选</small></div>
+      <div class="chips" id="typeFilters">
+        ${types.map(type => `<button class="chip" type="button" data-type-filter="${escapeHtml(type)}" aria-pressed="false">${escapeHtml(type)}</button>`).join('\n        ')}
+      </div>
+    </div>`
+    : ''
+  const sectionGroup = chapters.length
+    ? `<div class="side-group">
+      <div class="gt">章节 <small>点击筛选</small></div>
+      <div class="sec-list" id="sectionFilters">
+        <button class="sec-all" id="allSections" type="button" aria-pressed="true"><span>全部章节</span><i id="allCount">${chapters.reduce((sum, chapter) => sum + chapter.notes.length, 0)}</i></button>
+        ${chapters.map(chapter => `<div class="toc-chapter" data-sec="${chapter.number}">
+          <div class="toc-row">
+            <button class="toc-chapter-btn" type="button" data-sec="${chapter.number}" aria-pressed="false"><span class="sn">${chapter.no}.</span><span class="st">${escapeHtml(chapter.title)}</span><i class="cnt">${chapter.notes.length}</i></button>
+            <button class="fold-btn" type="button" data-fold="${chapter.number}" aria-label="展开 ${escapeHtml(chapter.title)}" aria-expanded="false" aria-controls="sub-${chapter.number}"><span class="fold">▸</span></button>
+          </div>
+          <div class="toc-sub" id="sub-${chapter.number}" data-sub="${chapter.number}" hidden>
+            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.id}" href="?sec=${chapter.number}#${note.id}"><span class="in">${note.no}</span><span>${escapeHtml(note.title)}</span></a>`).join('\n            ')}
+          </div>
+        </div>`).join('\n        ')}
+      </div>
+    </div>`
+    : '<div class="side-group"><div class="gt">章节</div><p class="side-empty">还没有已发布的笔记。</p></div>'
+  const tagGroup = tags.length
+    ? `<div class="side-group">
+      <div class="gt">标签 <small>可多选</small></div>
+      <div class="chips" id="tagFilters">
+        ${tags.map(([tag]) => `<button class="chip" type="button" data-tag-filter="${escapeHtml(tag)}" aria-pressed="false">#${escapeHtml(tag)}</button>`).join('\n        ')}
+      </div>
+    </div>`
+    : ''
+  return `<aside class="sidebar" id="sidebar" aria-label="章节与筛选">
+  <div class="sidebar-head"><span>目录</span><button class="icon-btn" id="sidebarClose" type="button" aria-label="关闭目录">×</button></div>
+  ${typeGroup}
+  ${sectionGroup}
+  ${tagGroup}
+  <div class="sidebar-foot">
+    <a href="/">← 返回博客</a>
+    <a href="/docs/writing.html">写作与编辑说明</a>
+  </div>
+</aside>`
+}
+
+function cardsHtml(chapters) {
+  return chapters.map(chapter => `<section class="chapter-block" data-sec="${chapter.number}">
+    <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
+    ${chapter.notes.map(note => `<article class="card" id="${note.id}" data-sec="${chapter.number}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
+      <header class="card-head">
+        <span class="card-no">${note.no}</span>
+        <h3>${escapeHtml(note.title)}</h3>
+        <a class="edit-link" href="${escapeHtml(editHref(note.file))}" target="_blank" rel="noopener" title="编辑这篇笔记">编辑</a>
+      </header>
+      <div class="meta">
+        <span class="badge ${badgeClass(note.type)}">${escapeHtml(note.type)}</span>
+        ${note.date ? `<time>${escapeHtml(note.date)}</time>` : ''}
+        ${note.tags.length ? `<span class="tags">${note.tags.map(tag => `<span class="tag">#${escapeHtml(tag)}</span>`).join('')}</span>` : ''}
+      </div>
+      <div class="markdown">${note.html}</div>
+    </article>`).join('\n    ')}
+  </section>`).join('\n  ')
+}
+
+const themeInit = `<script>(function(){try{var k='bf-docs-theme',t=localStorage.getItem(k);if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>`
+const themeIcon = '<svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.1A8.5 8.5 0 0 1 9.9 3.5 8.5 8.5 0 1 0 20.5 14.1Z"></path></svg>'
+
+function pageHead(title, description, version) {
+  return `<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<meta name="description" content="${escapeHtml(description)}">
+<link rel="icon" href="/images/avatar.jpg">
+${themeInit}
+<link rel="stylesheet" href="/docs/knowledge.css?v=${version}">
+<script defer src="/docs/knowledge.js?v=${version}"></script>
+</head>`
+}
+
+function indexHtml(notes, chapters, tags, version) {
+  const total = notes.length
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="light">
+${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知识整理成一本随时可以翻的笔记。', version)}
+<body class="docs-page">
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="打开目录" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+  <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习手册</span></a>
+  <form class="search" id="searchForm" role="search">
+    <span class="search-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg></span>
+    <input id="searchInput" type="search" placeholder="搜索标题、标签或正文…" aria-label="搜索学习笔记" autocomplete="off" spellcheck="false">
+    <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索" hidden>×</button>
+  </form>
+  <div class="top-actions">
+    <a class="top-link guide-link" href="/docs/writing.html">写作指南</a>
+    <a class="top-link write-link" href="/write/" target="_blank" rel="noopener">写笔记</a>
+    <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
+  </div>
+</header>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<div class="layout">
+  ${sidebarHtml(chapters, tags)}
+  <main class="content">
+    <div class="doc">
+      <div class="doc-head" id="docTop">
+        <h1>学习手册</h1>
+        <p class="lead">把学过的知识，整理成一本随时可以翻的笔记。</p>
+        <div class="stat" aria-live="polite">当前显示 <b id="cnt">${total}</b> 条，共 <span id="tot">${total}</span> 条</div>
+        <div class="doc-links">
+          <a href="/write/" target="_blank" rel="noopener">＋ 写一篇学习笔记</a>
+          <a href="/docs/writing.html">写作与编辑说明 →</a>
+        </div>
+      </div>
+      <div class="empty" id="empty"${total ? ' hidden' : ''}>
+        <h2 id="emptyTitle">${total ? '没有符合条件的学习笔记' : '还没有可以显示的学习笔记'}</h2>
+        <p>在笔记工坊写一篇「知识点笔记」「错题记录」或「阶段总结」，发布后会自动出现在这里。</p>
+        <div class="doc-links"><a href="/write/" target="_blank" rel="noopener">去写笔记</a><a href="/docs/writing.html">查看写作说明</a></div>
+      </div>
+      <div id="chapters">
+        ${cardsHtml(chapters)}
+      </div>
+      <footer class="docs-foot">
+        <span>bufault 的学习手册</span>
+        <span>编辑后等待 GitHub Pages 更新，约 1 分钟。</span>
+      </footer>
+    </div>
+  </main>
+</div>
+</body>
+</html>`
+}
+
+function writingHtml(version) {
+  const raw = fs.readFileSync(path.join(ROOT, 'guide', 'writing.md'), 'utf8')
+  const html = markdown.render(raw)
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="light">
+${pageHead('写作与归档 · 学习手册', '学习手册的写作、发布与编辑说明。', version)}
+<body>
+<header class="topbar">
+  <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习手册</span></a>
+  <span class="page-label">写作与归档</span>
+  <div class="top-actions">
+    <a class="top-link" href="/docs/">← 返回手册</a>
+    <a class="top-link write-link" href="/write/" target="_blank" rel="noopener">写笔记</a>
+    <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
+  </div>
+</header>
+<main class="page-wrap">
+  <article class="page-card markdown">${html}</article>
+</main>
+</body>
+</html>`
+}
+
+function main() {
+  const notes = readNotes()
+  const chapters = makeChapters(notes)
+  const tags = makeTags(notes)
+  const css = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.css'))
+  const js = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.js'))
+  const version = crypto.createHash('sha1').update(css).update(js).digest('hex').slice(0, 10)
+
+  fs.rmSync(OUT_DIR, { recursive: true, force: true })
+  fs.mkdirSync(OUT_DIR, { recursive: true })
+  fs.writeFileSync(path.join(OUT_DIR, 'knowledge.css'), css)
+  fs.writeFileSync(path.join(OUT_DIR, 'knowledge.js'), js)
+  fs.writeFileSync(path.join(OUT_DIR, 'index.html'), indexHtml(notes, chapters, tags, version))
+  fs.writeFileSync(path.join(OUT_DIR, 'writing.html'), writingHtml(version))
+  console.log(`docs: ${notes.length} notes, ${chapters.length} chapters -> public/docs/`)
+}
+
+main()

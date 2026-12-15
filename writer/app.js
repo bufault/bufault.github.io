@@ -11,6 +11,8 @@ const storeToken=v=>{try{v?localStorage.setItem(tokenKey,v):localStorage.removeI
 const encode=s=>btoa(Array.from(new TextEncoder().encode(s),n=>String.fromCharCode(n)).join(''))
 const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))
 const safe=s=>typeof s==='string'&&s.length<250&&!/[\\/\0]/.test(s)&&s.endsWith('.md')
+const editFile=new URLSearchParams(location.search).get('edit')||''
+let pendingEdit=editFile&&safe(editFile)?editFile:''
 function preview(){
  const title=document.createElement('h1')
  title.textContent=$('title').value||'未命名笔记'
@@ -48,7 +50,7 @@ function run(fn){return async()=>{
 }}
 async function api(project,path='',data,method){
  const r=await fetch('https://api.github.com/repos/bufault/'+project+path,{method:method||(data?'PUT':'GET'),cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
- if(!r.ok)throw Error(({401:'令牌无效或已过期',403:'没有读写权限或请求过于频繁',404:'未找到仓库或文件，请检查授权',409:'版本已变动，请先备份，再重新打开最新版本',422:'文件已存在或数据无效，请检查版本'})[r.status]||'GitHub 请求失败 '+r.status)
+ if(!r.ok){const e=Error(({401:'令牌无效或已过期',403:'没有读写权限或请求过于频繁',404:'未找到仓库或文件，请检查授权',409:'版本已变动，请先备份，再重新打开最新版本',422:'文件已存在或数据无效，请检查版本'})[r.status]||'GitHub 请求失败 '+r.status);e.status=r.status;throw e}
  return r.json()
 }
 async function checkToken(value){
@@ -105,6 +107,7 @@ $('login').onclick=run(async()=>{
  await checkToken(value)
  const remember=$('remember').checked,saved=remember?storeToken(value):(storeToken(''),true)
  $('auth').textContent='已连接';$('box').close();status(saved?(remember?'已连接 GitHub（本机已记住）':'已连接 GitHub'):'已连接 GitHub，但浏览器不允许记住令牌')
+ await openPendingEdit()
 })
 $('new').onclick=run(()=>{if(save())show()})
 $('copy').onclick=run(async()=>{
@@ -145,6 +148,22 @@ function parsePost(s,file,sha){
  const kind=[meta.categories].flat()[0]
  if(!meta||meta.password||meta.hidden||meta.published===false||[meta.categories].flat().length>1)throw Error('此类文章请在 GitHub 修改')
  return {id:id(),file,sha,meta,title:meta.title,kind:['知识点笔记','错题记录','阶段总结'].includes(kind)?kind:'普通文章',tags:[meta.tags||[]].flat().join('，'),subject:meta.subject,order:String(meta.order??''),body:s.slice(s.indexOf(m[0])+m[0].length).replace(/^\r?\n/,'')}
+}
+async function openPublished(file){
+ if(!token)return auth()
+ if(!safe(file))throw Error('文件名无效')
+ status('正在读取已发布文章…')
+ const data=await api(repo,directory+encodeURIComponent(file)+'?ref=main')
+ if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
+ show(parsePost(decode(data.content),file,data.sha))
+ status('正在编辑已发布文章')
+}
+async function openPendingEdit(){
+ if(!pendingEdit)return
+ const file=pendingEdit
+ await openPublished(file)
+ pendingEdit=''
+ history.replaceState(null,'',location.pathname)
 }
 async function deleteDraft(f){
  if(!confirm('删除私有草稿 '+f.name+'？本机草稿副本不受影响。'))return
@@ -216,10 +235,17 @@ try{
 show(current)
 async function restoreConnection(){
  const saved=storedToken()
- if(!saved)return
+ if(!saved){if(pendingEdit)auth();return}
  if(!/^github_pat_[a-zA-Z0-9_]+$/.test(saved)){storeToken('');return}
  $('auth').textContent='连接中…'
- try{await checkToken(saved);$('auth').textContent='已连接';status('已连接 GitHub（本机已记住）')}
- catch{$('auth').textContent='连接 GitHub';storeToken('');status('本机保存的连接已失效，请重新连接')}
+ try{await checkToken(saved)}
+ catch(e){
+  $('auth').textContent='连接 GitHub'
+  if(e.status===401){storeToken('');status('本机保存的连接已失效，请重新连接')}
+  else status('连接 GitHub 失败：'+e.message)
+  return
+ }
+ $('auth').textContent='已连接';status('已连接 GitHub（本机已记住）')
+ try{await openPendingEdit()}catch(e){status(e.message)}
 }
 restoreConnection()

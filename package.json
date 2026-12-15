@@ -7,7 +7,7 @@
     "clean": "hexo clean",
     "deploy": "hexo deploy",
     "server": "hexo server",
-    "docs": "node guide/sync.cjs && vitepress build guide"
+    "docs": "node guide/build-docs.cjs"
   },
   "hexo": {
     "version": "8.1.2"
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.25.12",
+    "highlight.js": "^11.12.0",
     "js-yaml": "^4.3.3",
     "markdown-it": "^14.3.4",
     "vitepress": "^1.6.4",
