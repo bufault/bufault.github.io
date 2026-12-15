@@ -19,43 +19,101 @@ const editFile=query.get('edit')||''
 const startInArrange=query.get('view')==='arrange'
 let pendingEdit=editFile&&safe(editFile)?editFile:''
 if(startInArrange)pendingEdit=''
+let previewTimer,shelfTimer,tab='all'
+function delayPreview(){
+ clearTimeout(previewTimer)
+ previewTimer=setTimeout(preview,120)
+}
 function preview(){
+ clearTimeout(previewTimer)
  const title=document.createElement('h1')
  title.textContent=$('title').value||'未命名笔记'
  $('view').innerHTML=md.render($('body').value)
  $('view').prepend(title)
+ for(const img of $('view').querySelectorAll('img')){
+  const url=img.getAttribute('src')
+  if(assetURLs.has(url))img.src=assetURLs.get(url)
+ }
  $('view').querySelectorAll('a').forEach(a=>{a.target='_blank';a.rel='noopener noreferrer'})
 }
-function save(){
+let baseline='',failed=false,autoTimer,previousRaw=null
+const signature=()=>JSON.stringify(fields.map(f=>$(f).value))
+function save(force=false){
+ const now=signature(),changed=now!==baseline
+ if(!changed&&!force&&!failed)return true
  for(const f of fields)note[f]=$(f).value
- note.modified=Date.now()
- try{localStorage.setItem(prefix+note.id,JSON.stringify(note));localStorage.setItem('bf.current',note.id);status('已存本机 · '+note.body.length+' 字符');return true}
- catch{status('本机存储已满或不可用，请复制备份');return false}
+ if(changed){note.modified=Date.now();note.pending=true}
+ if(note.pending&&!note.conflicted&&$('auto').checked&&note.title?.trim())note.queued=true
+ else delete note.queued
+ try{
+  const prior=localStorage.getItem(prefix+note.id),conflict=prior!==previousRaw
+  if(conflict){
+   note.id=id()
+   delete note.cloudName;delete note.cloudSha;delete note.queued
+   note.pending=true;note.conflicted=true
+   status('其他标签页修改了这篇笔记，已另存副本')
+  }
+  const raw=JSON.stringify(note)
+  localStorage.setItem(prefix+note.id,raw)
+  previousRaw=raw
+  localStorage.setItem('bf.current',note.id)
+  baseline=now;failed=false
+  if(!conflict)
+   status((note.conflicted?'版本需核对 · ':'')+'已存本机 · '+note.body.length+' 字符'+(note.pending&&note.cloudName?' · 待同步':''))
+  if(changed){
+   if(prior&&!conflict)snapshot(prior)
+   queueBackup()
+  }
+  return true
+ }catch{failed=true;status('本机保存失败，请复制全文或清理回收站后重试');return false}
 }
 function show(n,options={}){
- note=n||{id:id()}
+ if(note&&failed&&!save())throw Error('有未保存内容，请先复制全文或释放空间')
+ clearTimeout(autoTimer)
+ note=n||{id:id(),kind:'知识点笔记'}
+ if(!n)try{localStorage.removeItem('bf.current')}catch{}
  note.file ||= 'note-'+note.id+'.md'
  if(!safe(note.file))throw Error('文件名无效')
  for(const f of fields)$(f).value=note[f]||''
  if($('kind').selectedIndex<0)$('kind').value='普通文章'
+ baseline=signature()
+ previousRaw=null
+ try{
+  previousRaw=localStorage.getItem(prefix+note.id)
+  if(previousRaw&&options.persist!==false)localStorage.setItem('bf.current',note.id)
+  const pos=JSON.parse(localStorage.getItem('bf.cursor.'+note.id))
+  if(pos){$('body').setSelectionRange(pos.at,pos.at);$('body').scrollTop=pos.top}
+ }catch{}
  $('paper').classList.remove('preview');$('switch').textContent='预览'
- preview();if(options.persist!==false)save();$('box').close()
+ preview();$('box').close()
+ const opened=note
+ Promise.all(assets().map(url=>resolveAsset(url))).then(()=>{if(note===opened&&assets().length)preview()}).catch(()=>status('图片缓存无法读取'))
+ status(options.persist===false?'已发布 · 修改后保存到本机':previousRaw?'本机草稿':'开始输入后自动保存')
+ if(options.import)save(true)
+ if(note.conflicted)status('有版本冲突 · 自动备份已暂停，点存到私有仓库另存')
+ renderShelf()
+ queueBackup()
 }
+function cursor(){
+ if(!note||!previousRaw)return
+ try{localStorage.setItem('bf.cursor.'+note.id,JSON.stringify({at:$('body').selectionStart,top:$('body').scrollTop}))}catch{}
+}
+for(const event of ['keyup','click','blur','scroll'])$('body').addEventListener(event,cursor)
 function modal(section,name){
- for(const s of ['settings','library','fallback'])$(s).hidden=s!==section
+ for(const s of ['settings','library','fallback','release'])$(s).hidden=s!==section
  $('caption').textContent=name;$('msg').textContent=''
  if(!$('box').open)$('box').showModal()
 }
 function auth(){$('remember').checked=!!storedToken();modal('settings','连接 GitHub')}
 function run(fn){return async()=>{
- if(busy)return
+ if(busy){status('正在处理上一个操作，请稍后重试');return}
  busy=true
- $('paper').inert=true;document.querySelector('.meta').inert=true
+ $('editorMain').inert=true;$('paper').inert=true;document.querySelector('.meta').inert=true
  try{await fn()}catch(e){if($('box').open)$('msg').textContent=e.message;else status(e.message)}
- finally{busy=false;$('paper').inert=false;document.querySelector('.meta').inert=false}
+ finally{busy=false;$('editorMain').inert=false;$('paper').inert=false;document.querySelector('.meta').inert=false}
 }}
 async function api(project,path='',data,method){
- const r=await fetch('https://api.github.com/repos/bufault/'+project+path,{method:method||(data?'PUT':'GET'),cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
+ const r=await fetch('https://api.github.com/repos/bufault/'+project+path,{method:method||(data?'PUT':'GET'),cache:'no-store',signal:AbortSignal.timeout?.(30000),redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
  if(!r.ok){const e=Error(({401:'令牌无效或已过期',403:'没有读写权限或请求过于频繁',404:'未找到仓库或文件，请检查授权',409:'版本已变动，请先备份，再重新打开最新版本',422:'文件已存在或数据无效，请检查版本'})[r.status]||'GitHub 请求失败 '+r.status);e.status=r.status;throw e}
  return r.json()
 }
@@ -70,35 +128,67 @@ async function privateRepo(){
  if(!info.private||info.full_name!=='bufault/'+drafts)throw Error('草稿仓库必须是 bufault 的私有仓库')
 }
 function front(){
- const meta={...note.meta,title:note.title.trim(),date:note.meta?.date||new Date(Date.now()+28800000).toISOString().slice(0,19).replace('T',' '),tags:note.tags.split(/[,，]/).map(t=>t.trim()).filter(Boolean)}
+ const meta={...note.meta,title:(note.title||'').trim(),date:note.meta?.date||new Date(Date.now()+28800000).toISOString().slice(0,19).replace('T',' '),tags:(note.tags||'').split(/[,，]/).map(t=>t.trim()).filter(Boolean)}
  if(!note.meta)meta.thumbnail='/images/hutao-m3m98y.png'
  if(note.kind!=='普通文章')meta.categories=[note.kind]
  else if(templates.length&&['知识点笔记','错题记录','阶段总结'].includes([meta.categories].flat()[0]))delete meta.categories
- return '---\n'+dump(meta,{lineWidth:-1,noRefs:true})+'---\n\n'+note.body
+ return '---\n'+dump(meta,{lineWidth:-1,noRefs:true})+'---\n\n'+(note.body||'')
 }
 function insert(a,b=''){
  const t=$('body'),start=t.selectionStart,s=t.value.slice(start,t.selectionEnd)
  t.setRangeText(a+s+b,start,t.selectionEnd,'end')
  t.setSelectionRange(start+a.length,start+a.length+s.length)
- t.focus();save();preview()
+ t.focus();save();preview();scheduleShelf()
 }
-for(const f of fields)$(f).oninput=()=>{save();preview()}
+for(const f of fields)$(f).oninput=()=>{save();delayPreview();scheduleShelf()}
 $('tpl').onclick=()=>{const v=templates[$('kind').selectedIndex];if(!v)return status('普通文章无模板');const t=$('body');t.setSelectionRange(t.value.length,t.value.length);insert((t.value?'\n\n':'')+v+'\n\n')}
 $('heading').onclick=()=>insert('\n## ')
 $('bold').onclick=()=>insert('**','**')
-$('code').onclick=()=>insert('\n~~~java\n','\n~~~\n')
-$('switch').onclick=()=>{$('switch').textContent=$('paper').classList.toggle('preview')?'编辑':'预览'}
+$('code').onclick=()=>insert('\n~~~'+$('lang').value+'\n','\n~~~\n')
+$('italic').onclick=()=>insert('*','*')
+$('table').onclick=()=>insert('\n| 项目 | 说明 |\n| --- | --- |\n| 内容 | 示例 |\n')
+$('switch').onclick=()=>{preview();$('switch').textContent=$('paper').classList.toggle('preview')?'编辑':'预览'}
 $('picture').onclick=()=>$('pick').click()
+const assetURLs=new Map()
+const assetPattern=/\/images\/notes\/[a-f0-9]{64}\.webp/g
+const assets=()=>[...new Set((note.body||'').match(assetPattern)||[])]
+async function cacheAsset(url,data){
+ const cache=await caches.open('bf.attachments.v1')
+ await cache.put(url,new Response(data))
+ assetURLs.set(url,data)
+}
+async function resolveAsset(url,remote=false){
+ if(assetURLs.has(url))return assetURLs.get(url)
+ const hit=await (await caches.open('bf.attachments.v1')).match(url)
+ if(hit){const data=await hit.text();assetURLs.set(url,data);return data}
+ if(remote){
+  const item=await api(drafts,'/contents'+url+'?ref=main')
+  if(!item.content)throw Error('私有图片无法读取')
+  const data='data:image/webp;base64,'+item.content.replace(/\s/g,'')
+  await cacheAsset(url,data)
+  return data
+ }
+}
 async function image(file){
  if(!file||!/^image\/(png|jpeg|webp)$/.test(file.type))return status('请选择 PNG、JPEG 或 WebP')
  const current=note
- const r=new FileReader()
- r.onload=()=>{
- if(note!==current)return
- if(r.result.length+new TextEncoder().encode(note.body).length>940000)return status('图片过大，请用较小的截图或图片链接')
- insert('\n![插图]('+r.result+')\n')
- }
- r.readAsDataURL(file)
+ try{
+  const bmp=await createImageBitmap(file),canvas=document.createElement('canvas')
+  let scale=Math.min(1,1920/Math.max(bmp.width,bmp.height)),data
+  do{
+   canvas.width=Math.max(1,Math.round(bmp.width*scale))
+   canvas.height=Math.max(1,Math.round(bmp.height*scale))
+   canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height)
+   data=canvas.toDataURL('image/webp',0.88);scale*=0.8
+  }while(data.length>920000)
+  bmp.close()
+  if(!data.startsWith('data:image/webp;'))throw Error('请使用支持 WebP 的浏览器')
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))
+  const url='/images/notes/'+Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')+'.webp'
+  await cacheAsset(url,data)
+  if(note===current&&!busy)insert('\n![插图]('+url+')\n')
+  else status('笔记已切换，请重新插入图片')
+ }catch(e){status('插图失败，请保留原图 · '+e.message)}
 }
 $('pick').onchange=()=>{image($('pick').files[0]);$('pick').value=''}
 $('body').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();image(e.clipboardData.files[0])}}
@@ -129,11 +219,15 @@ $('login').onclick=run(async()=>{
  const remember=$('remember').checked,saved=remember?storeToken(value):(storeToken(''),true)
  $('auth').textContent='已连接';$('box').close();status(saved?(remember?'已连接 GitHub（本机已记住）':'已连接 GitHub'):'已连接 GitHub，但浏览器不允许记住令牌')
  if(mode==='arrange')await loadArrange()
- else await openPendingEdit()
+ else {await openPendingEdit();queueBackup();refreshDraft()}
 })
 $('new').onclick=run(()=>{if(save())show()})
 $('copy').onclick=run(async()=>{
- const s=front()
+ let s=front()
+ for(const url of assets()){
+  const data=await resolveAsset(url)
+  if(data)s=s.replaceAll(url,data)
+ }
  try{await navigator.clipboard.writeText(s);status('已复制 Markdown')}catch{status('请手动复制')}
  modal('fallback','Markdown 全文')
  $('full').value=s;$('full').select()
@@ -146,23 +240,203 @@ function row(text,fn,del){
  if(del){const remove=document.createElement('button');remove.type='button';remove.className='remove';remove.textContent='删除';remove.setAttribute('aria-label','删除 '+text);remove.onclick=run(del);item.append(remove)}
  $('list').append(item)
 }
+const snapshots=new Map()
+async function snapshot(raw){
+ try{
+  const n=JSON.parse(raw)
+  if(Date.now()-(snapshots.get(n.id)||0)<60000)return
+  snapshots.set(n.id,Date.now())
+  const cache=await caches.open('bf.history.v1'),path='/versions/'+encodeURIComponent(n.id)+'/'
+  await cache.put(path+Date.now(),new Response(raw))
+  const keys=(await cache.keys()).filter(k=>new URL(k.url).pathname.startsWith(path))
+  for(const key of keys.slice(0,-10))await cache.delete(key)
+ }catch{}
+}
+$('versions').onclick=run(async()=>{
+ $('find').hidden=true;$('list').replaceChildren()
+ const cache=await caches.open('bf.history.v1'),path='/versions/'+encodeURIComponent(note.id)+'/'
+ $('msg').textContent='当前笔记暂无历史版本'
+ for(const key of (await cache.keys()).reverse()){
+  if(!new URL(key.url).pathname.startsWith(path))continue
+  const n=await (await cache.match(key)).json()
+  $('msg').textContent='当前笔记 · 选择版本将另存为本机副本'
+  row(new Date(n.modified).toLocaleString()+' · '+n.title+' · '+n.body.length+' 字',()=>{
+   show({id:id(),title:n.title+'（恢复）',body:n.body,kind:n.kind,tags:n.tags,modified:Date.now()},{import:true})
+  })
+ }
+})
+function scheduleShelf(){
+ clearTimeout(shelfTimer)
+ shelfTimer=setTimeout(renderShelf,320)
+}
+function renderShelf(){
+ const host=$('shelfList'),q=$('lookup').value.trim().toLowerCase(),fragment=document.createDocumentFragment()
+ if(tab==='outline'){
+  let fence='',offset=0
+  for(const line of $('body').value.split('\n')){
+   const start=offset
+   offset+=line.length+1
+   const mark=line.trimStart().match(/^(~{3,}|\x60{3,})/)
+   if(mark){if(!fence)fence=mark[1];else if(mark[1].startsWith(fence))fence='';continue}
+   const match=!fence&&line.match(/^(#{1,6})\s+(.+)/)
+   if(!match||!match[2].toLowerCase().includes(q))continue
+   const button=document.createElement('button')
+   button.textContent=match[1]+' '+match[2]
+   button.onclick=()=>{
+    const el=$('body')
+    el.focus();el.setSelectionRange(start,start+line.length)
+    const mirror=el.cloneNode()
+    mirror.removeAttribute('id');mirror.className='measure-text'
+    mirror.cols=el.cols
+    mirror.value=el.value.slice(0,start)
+    const attrs=['width','font','lineHeight','padding','border','whiteSpace','overflowWrap','boxSizing']
+    const style=getComputedStyle(el)
+    for(const attr of attrs)mirror.style[attr]=style[attr]
+    document.body.append(mirror)
+    el.scrollTop=Math.max(0,mirror.scrollHeight-80)
+    mirror.remove()
+   }
+   fragment.append(button)
+  }
+ }else{
+  let items=[]
+  try{items=entries()}catch{}
+  for(const n of items){
+   if(n.deleted||(tab==='pending'&&!n.pending))continue
+   if(q&&![n.title,n.body,n.tags].join(' ').toLowerCase().includes(q))continue
+   const b=document.createElement('button'),small=document.createElement('small')
+   b.textContent=n.title||'未命名笔记'
+   small.textContent=(n.kind||'普通文章')+' · '+(n.conflicted?'需核对':n.pending?(n.queued?'待备份':'仅本机'):n.cloudSha?'已同步':'本机')
+   b.append(small)
+   if(n.id===note.id)b.setAttribute('aria-current','true')
+   b.onclick=run(()=>{
+    const latest=JSON.parse(storedNote(n.id))
+    if(!latest||latest.deleted){renderShelf();return}
+    show(latest)
+   })
+   fragment.append(b)
+  }
+ }
+ if(!fragment.childNodes.length){
+  const p=document.createElement('p')
+  p.textContent=q?'没有匹配的内容':tab==='outline'?'用「标题」插入小节后，可在这里跳转。':tab==='pending'?'没有待同步的修改':'新建笔记，输入后会自动保存在本机。'
+  fragment.append(p)
+ }
+ host.replaceChildren(fragment)
+}
+$('lookup').oninput=renderShelf
+$('filters').onclick=e=>{
+ if(!e.target.dataset.tab)return
+ tab=e.target.dataset.tab
+ for(const b of $('filters').children)b.setAttribute('aria-pressed',String(e.target===b))
+ $('lookup').value='';renderShelf()
+}
+$('manage').onclick=()=>$('files').click()
+$('collapse').onclick=()=>document.body.classList.add('compact')
+$('expand').onclick=()=>{document.body.classList.remove('compact');renderShelf()}
+$('focusMode').onclick=()=>{
+ const active=document.body.classList.toggle('focused')
+ $('paper').classList.remove('preview');$('switch').textContent='预览'
+ $('focusMode').textContent=active?'退出专注':'专注'
+ $('focusMode').setAttribute('aria-pressed',String(active))
+ $('body').focus()
+}
+window.addEventListener('storage',e=>{if(e.key?.startsWith(prefix))scheduleShelf()})
+document.addEventListener('keydown',e=>{
+ if(mode!=='write'||$('box').open||e.isComposing)return
+ if(e.key==='Escape'&&document.body.classList.contains('focused'))$('focusMode').click()
+ if(!(e.ctrlKey||e.metaKey)||e.altKey)return
+ if(e.key.toLowerCase()==='s'){
+  e.preventDefault()
+  if(save()&&previousRaw)status('已保存在本机'+(note.pending?' · 尚未同步':''))
+ }
+ if(document.activeElement===$('body')&&['b','i'].includes(e.key.toLowerCase())){
+  e.preventDefault();$(e.key.toLowerCase()==='b'?'bold':'italic').click()
+ }
+})
+$('download').onclick=run(async()=>{
+ let raw=front()
+ const missing=[]
+ for(const url of assets()){
+  let data=await resolveAsset(url).catch(()=>null)
+  if(!data){
+   try{
+    const response=await fetch(url)
+    if(!response.ok)throw Error()
+    const file=await response.blob()
+    if(file.type!=='image/webp')throw Error()
+    data=await new Promise((ok,fail)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=fail;reader.readAsDataURL(file)})
+   }catch{missing.push(url)}
+  }
+  if(data)raw=raw.replaceAll(url,data)
+ }
+ if(missing.length&&!confirm('有 '+missing.length+' 张插图暂时无法下载，仍要导出带原路径的 Markdown 吗？'))return
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([raw],{type:'text/markdown;charset=utf-8'}))
+ a.download=(note.title||'未命名笔记').replace(/[\\/:*?"<>|]/g,'-').slice(0,80)+'.md'
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ status(missing.length?'已导出，部分插图仅保留路径':'已生成 Markdown 文件')
+})
+function recent(){
+ const host=$('recentList')
+ host.replaceChildren()
+ for(const n of entries().filter(n=>!n.deleted).slice(0,8)){
+  const b=document.createElement('button')
+  b.textContent=n.title||'未命名笔记'
+  b.onclick=run(()=>{const raw=storedNote(n.id);if(raw&&!JSON.parse(raw).deleted)show(JSON.parse(raw));$('recent').open=false})
+  host.append(b)
+ }
+ if(!host.children.length)host.textContent='还没有本机草稿'
+}
+$('recent').ontoggle=()=>{if($('recent').open)recent()}
+function entries(){
+ return Object.keys(localStorage).filter(k=>k.startsWith(prefix))
+ .map(k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}})
+ .filter(n=>n&&n.id&&safe(n.file)).sort((a,b)=>b.modified-a.modified)
+}
 function delLocal(n){
- if(!confirm('删除本机草稿《'+(n.title||'未命名笔记')+'》？只删除这台设备上的副本。'))return
- localStorage.removeItem(prefix+n.id)
- if(localStorage.getItem('bf.current')===n.id){localStorage.removeItem('bf.current');show({id:id()})}
- local();status('已删除本机草稿')
+ if(n.id===note.id&&failed)throw Error('当前草稿尚未保存')
+ const key=prefix+n.id
+ if(localStorage.getItem(key)!==JSON.stringify(n))throw Error('草稿已变化，请重新打开笔记库')
+ if(n.deleted){
+  if(!confirm('永久删除本机副本《'+(n.title||'未命名笔记')+'》？'))return
+  localStorage.removeItem(key);localStorage.removeItem('bf.cursor.'+n.id)
+  caches.open('bf.history.v1').then(async cache=>{
+   for(const k of await cache.keys())if(new URL(k.url).pathname.startsWith('/versions/'+encodeURIComponent(n.id)+'/'))await cache.delete(k)
+  }).catch(()=>{})
+ }else{
+  localStorage.setItem(key,JSON.stringify({...n,deleted:true}))
+  if(localStorage.getItem('bf.current')===n.id)localStorage.removeItem('bf.current')
+  if(note.id===n.id){show();modal('library','笔记库')}
+ }
+ local(!!n.deleted);renderShelf();status(n.deleted?'已永久删除本机副本':'已移入本机回收站，可恢复')
 }
-function local(){
+let trash=false
+function local(bin=false){
+ trash=bin
+ $('find').hidden=false
  $('list').replaceChildren();$('msg').textContent=''
- Object.keys(localStorage).filter(k=>k.startsWith(prefix))
-  .map(k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}})
-  .filter(n=>n&&n.id)
-  .sort((a,b)=>b.modified-a.modified)
-  .forEach(n=>row((n.title||'未命名笔记')+' · '+new Date(n.modified).toLocaleString(),()=>show(n),()=>delLocal(n)))
+ const q=$('find').value.toLowerCase().trim()
+ entries().filter(n=>!!n.deleted===bin&&[n.title,n.tags,n.body].join(' ').toLowerCase().includes(q))
+ .forEach(n=>row((bin?'恢复 · '+(n.origin?n.origin+' · ':''):'')+(n.title||'未命名笔记')+' · '+new Date(n.modified).toLocaleString()+(n.conflicted?' · 版本需核对':n.pending?' · 仅本机更改':''),()=>{
+  if(bin){
+   delete n.deleted;delete n.queued
+   localStorage.setItem(prefix+n.id,JSON.stringify(n));local();renderShelf();return
+  }
+  show(n)
+ },()=>delLocal(n)))
+ if(!$('list').children.length)$('msg').textContent=q?'没有匹配的笔记':bin?'回收站为空':'还没有本机草稿'
 }
-$('files').onclick=run(()=>{if(save()){modal('library','笔记库');local()}})
-$('local').onclick=run(local)
+$('files').onclick=run(()=>{modal('library','笔记库');$('find').value='';local()})
+$('local').onclick=run(()=>local())
+$('trash').onclick=run(()=>local(true))
+$('find').oninput=()=>local(trash)
 const directory='/contents/source/_posts/'
+function showPublished(post){
+ const localCopy=entries().find(n=>!n.deleted&&n.file===post.file&&fields.some(f=>n[f]!==post[f]))
+ if(localCopy&&confirm('本机有内容不同的草稿《'+localCopy.title+'》。继续编辑本机版本？取消则查看已发布原文。'))return show(localCopy)
+ show(post,{persist:false})
+}
 function parsePost(s,file,sha){
  const m=s.replace(/^\uFEFF/,'').match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
  if(!m)throw Error('无法读取文章头部，请在 GitHub 修改')
@@ -177,7 +451,7 @@ async function openPublished(file){
  status('正在读取已发布文章…')
  const data=await api(repo,directory+encodeURIComponent(file)+'?ref=main')
  if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
- show(parsePost(decode(data.content),file,data.sha),{persist:false})
+ showPublished(parsePost(decode(data.content),file,data.sha))
  status('正在编辑已发布文章')
 }
 async function openPendingEdit(){
@@ -187,67 +461,270 @@ async function openPendingEdit(){
  pendingEdit=''
  history.replaceState(null,'',location.pathname)
 }
+async function remoteCopy(f,cloud){
+ const path=(cloud?'/contents/':directory)+encodeURIComponent(f.name)+'?ref=main'
+ const data=await api(cloud?drafts:repo,path)
+ if(!data.content||data.sha!==f.sha)throw Error('文件已更新或无法读取，请刷新列表')
+ const raw=decode(data.content)
+ const item=cloud?JSON.parse(raw):parsePost(raw,f.name,data.sha)
+ if(!safe(item.file)||typeof item.body!=='string')throw Error('文件格式无法识别')
+ return item
+}
+async function archiveBeforeDelete(f,cloud){
+ const item=await remoteCopy(f,cloud)
+ if(cloud)for(const url of new Set(item.body.match(assetPattern)||[]))await resolveAsset(url,true)
+ const copy={...item,id:id(),deleted:true,modified:Date.now(),origin:cloud?'私有草稿':'已发布文章',pending:false}
+ for(const key of ['queued','cloudName','cloudSha'])delete copy[key]
+ if(!cloud)delete copy.sha
+ try{localStorage.setItem(prefix+copy.id,JSON.stringify(copy))}
+ catch{throw Error('无法创建本机恢复副本，已取消删除')}
+}
 async function deleteDraft(f){
- if(!confirm('删除私有草稿 '+f.name+'？本机草稿副本不受影响。'))return
+ if(!confirm('删除私有草稿 '+(f.label||f.name)+'？删除前会在本机回收站保留一份副本。'))return
  if(!token)return auth()
  await privateRepo()
+ await archiveBeforeDelete(f,true)
  await api(drafts,'/contents/'+encodeURIComponent(f.name),{message:'Delete private draft',branch:'main',sha:f.sha},'DELETE')
- if(note.cloudName===f.name){delete note.cloudName;delete note.cloudSha;save()}
+ if(note.cloudName===f.name){delete note.cloudName;delete note.cloudSha;note.pending=false;clearTimeout(autoTimer);save(true)}
  status('已删除私有草稿 · '+f.name)
  await loadLibrary(true)
 }
 async function deletePost(f){
- if(!confirm('从公开博客删除 '+f.name+'？\n这会从公开仓库移除文章并触发网站更新，删除后需要重新发布才能恢复。'))return
+ if(!confirm('从公开博客删除 '+(f.label||f.name)+'？\n会先在本机回收站保留副本，再移除公开文章并更新网站。恢复后需要重新发布。'))return
  if(!token)return auth()
+ await archiveBeforeDelete(f,false)
  await api(repo,directory+encodeURIComponent(f.name),{message:'Delete '+f.name,branch:'main',sha:f.sha},'DELETE')
- if(note.file===f.name){delete note.sha;save()}
+ if(note.file===f.name){delete note.sha;if(previousRaw)save(true)}
  status('已删除公开文章 · 等待 GitHub 部署')
  await loadLibrary(false)
 }
-async function loadLibrary(cloud){
+async function loadLibrary(cloud,page=0){
+ $('find').hidden=true
  if(!token)return auth()
  $('list').replaceChildren();$('msg').textContent='读取中…'
  if(cloud)await privateRepo()
  const project=cloud?drafts:repo,path=cloud?'/contents/':directory
  const files=await api(project,path+'?ref=main')
  $('msg').textContent=''
- for(const f of files.filter(f=>f.type==='file'&&(cloud?/^draft-[a-z0-9-]+\.json$/.test(f.name):safe(f.name)))){
-   row(f.name,async()=>{
+ const matches=files.filter(f=>f.type==='file'&&(cloud?/^draft-[a-z0-9-]+\.json$/.test(f.name):safe(f.name)))
+ const batch=matches.slice(page*12,page*12+12)
+ $('msg').textContent='正在读取标题…'
+ await mapLimit(batch,3,async f=>{
+  try{
+   const item=await remoteCopy(f,cloud)
+   f.label=(item.title||'未命名笔记')+' · '+(item.kind||'普通文章')+(cloud&&item.modified?' · '+new Date(item.modified).toLocaleString():'')
+  }catch{f.label=f.name}
+ })
+ $('msg').textContent=matches.length?'共 '+matches.length+' 篇 · 第 '+(page+1)+' 页':''
+ if(page)row('上一页',()=>loadLibrary(cloud,page-1))
+ for(const f of batch){
+   row(f.label,async()=>{
    if(cloud)await privateRepo()
    const data=await api(project,path+encodeURIComponent(f.name)+'?ref=main')
    if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
    const raw=decode(data.content)
-   if(!cloud)return show(parsePost(raw,f.name,data.sha),{persist:false})
+   if(!cloud)return showPublished(parsePost(raw,f.name,data.sha))
    const n=JSON.parse(raw)
    if(!safe(n.file))throw Error('无效的草稿')
-   show({...n,id:id(),cloudName:f.name,cloudSha:data.sha})
+   for(const url of new Set(String(n.body).match(assetPattern)||[]))await resolveAsset(url,true)
+   const siblings=entries().filter(d=>!d.deleted&&d.cloudName===f.name)
+   const old=siblings.find(d=>d.cloudSha===data.sha)||siblings[0]
+   if(old&&old.cloudSha===data.sha)return show(old)
+   if(old&&old.pending===false)await snapshot(JSON.stringify(old))
+   if(old&&old.pending!==false&&!confirm('本机有未同步的修改。保留本机副本，并另开云端版本？'))return
+   show({...n,id:old&&old.pending===false?old.id:id(),cloudName:f.name,cloudSha:data.sha,pending:false},{import:true})
   },()=>cloud?deleteDraft(f):deletePost(f))
  }
+ if(matches.length>(page+1)*12)row('下一页',()=>loadLibrary(cloud,page+1))
  if(!$('list').children.length)$('msg').textContent=cloud?'暂无私有草稿':'暂无已发布文章'
 }
 for(const cloud of [false,true])$(cloud?'remote':'posts').onclick=run(()=>loadLibrary(cloud))
-$('cloud').onclick=run(async()=>{
+async function refreshDraft(){
+ if(!$('auto').checked||!token||note.pending!==false||!/^draft-[a-z0-9-]+\.json$/.test(note.cloudName)||$('box').open||mode!=='write')return
+ const owner=note,revision=note.cloudSha
+ try{
+  await privateRepo()
+  const data=await api(drafts,'/contents/'+owner.cloudName+'?ref=main')
+  if(data.sha===revision)return
+  const next=JSON.parse(decode(data.content))
+  if(!safe(next.file)||next.file!==owner.file)throw Error('文件不匹配')
+  for(const url of new Set(next.body.match(assetPattern)||[]))await resolveAsset(url,true)
+  if(note!==owner||owner.pending||owner.cloudSha!==revision||$('box').open||mode!=='write')return
+  if(previousRaw!==localStorage.getItem(prefix+owner.id))return
+  snapshot(JSON.stringify(owner))
+  show({...next,id:owner.id,cloudName:owner.cloudName,cloudSha:data.sha,pending:false},{import:true})
+  if(!failed)status('已载入其他设备的更新')
+ }catch(e){if(note===owner)status('无法检查云端更新 · '+e.message)}
+}
+window.addEventListener('focus',()=>{if(!busy)refreshDraft()})
+let draining=false,drainTimer
+async function drainBackups(){
+ if(draining||!token||!$('auto').checked||!navigator.onLine)return
+ if(busy){clearTimeout(drainTimer);drainTimer=setTimeout(drainBackups,1500);return}
+ draining=true
+ try{
+  for(const draft of entries()){
+   if(!draft.pending||draft.conflicted||!draft.queued||draft.deleted||draft.id===note.id)continue
+   if(busy||!token||!$('auto').checked)break
+   busy=true
+   try{
+    const raw=JSON.stringify(draft)
+    if(storedNote(draft.id)!==raw)continue
+    const result=await uploadDraft({...draft})
+    if(storedNote(draft.id)!==raw)continue
+    Object.assign(draft,result,{pending:false})
+    delete draft.queued
+    localStorage.setItem(prefix+draft.id,JSON.stringify(draft))
+    status('已备份《'+draft.title+'》 · 当前笔记未切换')
+   }catch(e){
+    if(e.conflict&&storedNote(draft.id)===JSON.stringify(draft)){
+     draft.conflicted=true;delete draft.queued
+     localStorage.setItem(prefix+draft.id,JSON.stringify(draft))
+    }
+    status('《'+draft.title+'》未备份 · '+e.message)}
+   finally{busy=false}
+  }
+ }finally{draining=false;scheduleShelf()}
+}
+function queueBackup(){
+ if($('auto').checked&&token&&!draining){clearTimeout(drainTimer);drainTimer=setTimeout(drainBackups,500)}
+ clearTimeout(autoTimer)
+ if(!$('auto').checked||note.conflicted||!note.pending||!note.title?.trim()||!token)return
+ autoTimer=setTimeout(()=>{
+  if(!navigator.onLine){status('离线 · 已暂停自动备份');return}
+  if(busy||$('box').open||mode!=='write'){queueBackup();return}
+  busy=true
+  pushDraft().catch(e=>status('备份失败 · '+e.message)).finally(()=>{busy=false})
+ },12000)
+}
+try{$('auto').checked=localStorage.getItem('bf.auto')==='yes'}catch{}
+$('auto').onchange=()=>{
+ localStorage.setItem('bf.auto',$('auto').checked?'yes':'no')
+ if(note.pending)save(true)
+ queueBackup()
+ status($('auto').checked?(token?'停笔 12 秒后备份到私库':'请连接 GitHub 后自动备份'):'已关闭自动备份')
+}
+window.addEventListener('online',()=>{queueBackup();refreshDraft()})
+window.addEventListener('offline',()=>status('网络已断开 · 请在联网后确认同步状态'))
+$('cloud').onclick=run(pushDraft)
+async function pushDraft(){
+ clearTimeout(autoTimer)
  if(!token)return auth()
- if(!note.title.trim())throw Error('先写个标题吧')
+ if(!note.title?.trim())throw Error('先写个标题吧')
+ if(note.conflicted){
+  if(!confirm('当前是冲突副本。另存为新的私有草稿，保留原云端版本？'))return
+  delete note.cloudName;delete note.cloudSha
+  note.cloudName='draft-'+id()+'.json'
+  delete note.conflicted
+ }
+ const original=signature(),owner=note,sent=structuredClone(note)
  status('正在检查私有仓库…')
+ let result
+ try{result=await uploadDraft(sent)}
+ catch(e){
+  if(e.conflict&&owner===note){
+   note.conflicted=true
+   if(!save(true))throw Error('云端冲突且本机保存失败，请先下载 .md')
+   scheduleShelf()
+  }
+  throw e
+ }
+ if(owner!==note)return
+ Object.assign(note,result)
+ note.pending=original!==signature()
+ scheduleShelf()
+ if(save(true))status(note.pending?'旧版已备份 · 新修改待同步':'已同步到私有仓库')
+ if(note.pending)queueBackup()
+}
+async function uploadDraft(sent){
+ delete sent.queued
  await privateRepo()
- const name=note.cloudName||'draft-'+note.id+'.json'
+ const name=sent.cloudName||'draft-'+sent.id+'.json'
  if(!/^draft-[a-z0-9-]+\.json$/.test(name))throw Error('草稿名无效')
- const content=encode(JSON.stringify(note))
+ for(const url of new Set(sent.body.match(assetPattern)||[])){
+  const path='/contents'+url
+  try{await api(drafts,path+'?ref=main');continue}catch(e){if(e.status!==404)throw e}
+  let data=await resolveAsset(url)
+  if(!data){
+   const item=await api(repo,'/contents/source'+url+'?ref=main')
+   if(!item.content)throw Error('找不到原图，请重新插入')
+   data='data:image/webp;base64,'+item.content.replace(/\s/g,'')
+  }
+  await api(drafts,path,{message:'Save private attachment',branch:'main',content:data.split(',')[1]})
+ }
+ const content=encode(JSON.stringify(sent))
  if(content.length>1300000)throw Error('草稿太大，请减少图片')
- const r=await api(drafts,'/contents/'+name,{message:'Save private draft',branch:'main',sha:note.cloudSha,content})
- note.cloudName=name;note.cloudSha=r.content.sha;save();status('私有草稿已保存 · '+name)
-})
+ let r
+ try{r=await api(drafts,'/contents/'+name,{message:'Save private draft',branch:'main',sha:sent.cloudSha,content})}
+ catch(e){
+  if([409,422].includes(e.status))throw Object.assign(Error('云端版本有变化或提交被拒，已停止同步。打开私有草稿核对，或点存到私有仓库另存副本'),{conflict:true})
+  throw e
+ }
+ return {cloudName:name,cloudSha:r.content.sha}
+}
+let publication
 $('publish').onclick=run(async()=>{
  if(!token)return auth()
- if(!note.title.trim()||!note.body.trim()||!safe(note.file))throw Error('请检查标题、正文和文件名')
- if(!confirm('将《'+note.title+'》及文中图片提交到公开仓库并更新网站？'))return
- const raw=front(),content=encode(raw)
- if(content.length>1300000)throw Error('文章过大，请减少图片')
- status('正在提交…')
- const r=await api(repo,directory+encodeURIComponent(note.file),{message:'Update '+note.file,branch:'main',sha:note.sha,content})
- note.sha=r.content.sha;note.meta=parsePost(raw,note.file,note.sha).meta
- save();status('已提交 · 等待 GitHub 部署')
+ if(!note.title?.trim()||!note.body?.trim()||!safe(note.file))throw Error('请检查标题、正文和文件名')
+ status('正在核对文章和目录版本…')
+ const base=await api(repo,'/commits/main')
+ const outline=await readArrangeOutline()
+ let published
+ try{published=await api(repo,directory+encodeURIComponent(note.file)+'?ref='+base.sha)}
+ catch(e){if(e.status!==404)throw e}
+ if(published?.sha!==note.sha)throw Error('线上文章已变化。已保留本机内容，请在笔记库打开已发布版本核对')
+ const initial=outline.chapters.find(c=>c.notes.includes(note.file))
+ publication={base,outline,initial,owner:note,signature:signature()}
+ const ordinary=note.kind==='普通文章'
+ $('chapter').replaceChildren(...outline.chapters.map(c=>new Option(c.title,c.id)),new Option('＋ 新建章节',''))
+ $('chapter').value=initial?.id||''
+ $('chapter').onchange=()=>{$('chapterTitle').hidden=ordinary||!!$('chapter').value}
+ $('chapter').hidden=ordinary
+ $('chapterTitle').value=outline.chapters.length?'':'待整理'
+ $('chapter').onchange()
+ $('summary').textContent='《'+note.title+'》及正文图片将公开到'+(ordinary?'博客，不收录到手册。':'博客和学习手册。请选择章节。')
+ modal('release','确认公开发布')
+})
+$('confirmPublish').onclick=run(async()=>{
+ const {base,outline,initial,owner,signature:original}=publication
+ if(owner!==note||original!==signature())throw Error('内容有变化，请重新打开发布窗口')
+ const chapters=structuredClone(outline.chapters)
+ let target
+ if(note.kind!=='普通文章'){
+  target=chapters.find(c=>c.id===$('chapter').value)
+  if(!target){
+   const title=$('chapterTitle').value.trim()
+   if(!title)throw Error('请输入章节名称')
+   target={title,id:freshArrangeId(),notes:[]};chapters.push(target)
+  }
+ }
+ const raw=front(),parsed=parsePost(raw,note.file,'')
+ if(encode(raw).length>1300000)throw Error('文章过大，请将旧的内嵌图片重新插入')
+ const entry=(path,content)=>({path,content,mode:'100644',type:'blob'})
+ const path='source/_posts/'+note.file
+ const {sha}=await api(repo,'/git/blobs',{content:encode(raw),encoding:'base64'},'POST')
+ const tree=[{path,sha,mode:'100644',type:'blob'}]
+ if(target?.id!==initial?.id){
+  for(const c of chapters)c.notes=c.notes.filter(f=>f!==note.file)
+  if(target)target.notes.push(note.file)
+  tree.push(entry('source/_data/docs-outline.yml',dump({chapters},{lineWidth:-1,noRefs:true})))
+ }
+ $('msg').textContent='正在提交文章、图片和目录…'
+ for(const url of assets()){
+  const data=await resolveAsset(url)
+  if(!data){await api(repo,'/contents/source'+url+'?ref='+base.sha);continue}
+  const blob=await api(repo,'/git/blobs',{content:data.split(',')[1],encoding:'base64'},'POST')
+  tree.push({path:'source'+url,sha:blob.sha,type:'blob',mode:'100644'})
+ }
+ const result=await api(repo,'/git/trees',{base_tree:base.commit.tree.sha,tree},'POST')
+
+ if(!sha)throw Error('无法确认文章版本，未更新网站')
+ const commit=await api(repo,'/git/commits',{message:'Publish '+note.file,tree:result.sha,parents:[base.sha]},'POST')
+ await api(repo,'/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
+ note.sha=sha;note.meta=parsed.meta;note.pending=true
+ $('box').close()
+ if(save(true))status('已提交 · 等待 GitHub 部署')
+ queueBackup()
 })
 function arrangeSafeId(value){
  return typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value)
@@ -384,6 +861,7 @@ function normalizeArrangeOutline(raw){
 async function readArrangeOutline(){
  try{
   const data=await api(repo,outlinePath+'?ref=main')
+  if(!data.content&&data.size)throw Error('无法读取目录，已停止更新')
   return {chapters:normalizeArrangeOutline(data.content?decode(data.content):''),sha:data.sha||''}
  }catch(error){
   if(error.status===404)return {chapters:[],sha:''}
@@ -719,14 +1197,17 @@ $('arrangeMain').addEventListener('click',onArrangeClick)
 $('arrangeMain').addEventListener('change',onArrangeChange)
 $('arrangeMain').addEventListener('input',onArrangeInput)
 window.addEventListener('beforeunload',event=>{
- if(mode==='arrange'&&arrange.dirty){event.preventDefault();event.returnValue=''}
+ if(failed||(mode==='arrange'&&arrange.dirty)){event.preventDefault();event.returnValue=''}
 })
 let current
 try{
  current=JSON.parse(localStorage.getItem(prefix+localStorage.getItem('bf.current')))
- if(!current){const old=JSON.parse(localStorage.getItem('bufault.writer.v1'));if(old&&safe(old.file))current={...old,id:id()}}
+ if(!current&&!entries().length&&!localStorage.getItem('bf.migrated')){const old=JSON.parse(localStorage.getItem('bufault.writer.v1'));if(old&&safe(old.file))current={...old,id:id()}}
 }catch{}
-show(current)
+const legacy=current&&!current.deleted&&!storedNote(current.id)
+function storedNote(key){try{return localStorage.getItem(prefix+key)}catch{return null}}
+show(current?.deleted?null:current,{import:!!legacy})
+if(legacy&&!failed)try{localStorage.setItem('bf.migrated','1')}catch{}
 setMode(startInArrange?'arrange':'write',false)
 async function restoreConnection(){
  const saved=storedToken()
@@ -741,7 +1222,7 @@ async function restoreConnection(){
   if(mode==='arrange'){arrange.loading=false;arrange.error=e.message;renderArrange()}
   return
  }
- $('auth').textContent='已连接';status('已连接 GitHub（本机已记住）')
- try{ if(mode==='arrange')await loadArrange();else await openPendingEdit() }catch(e){status(e.message)}
+ $('auth').textContent='已连接';status(note.conflicted?'有版本冲突 · 自动备份已暂停，点存到私有仓库另存':'已连接 GitHub（本机已记住）')
+ try{ if(mode==='arrange')await loadArrange();else {await openPendingEdit();queueBackup();refreshDraft()} }catch(e){status(e.message)}
 }
-restoreConnection()
+run(restoreConnection)()

@@ -1,18 +1,26 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>笔记工坊 · bufault</title><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script></head>
-<body><header><a href="/notes/"><img src="/images/avatar.jpg" alt="">笔记工坊</a><button id="files">笔记库</button><button id="new">新建</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button class="main" id="publish">公开发布</button></header>
+<body><header><a href="/notes/"><img src="/images/avatar.jpg" alt="">笔记工坊</a><button id="files">笔记库</button><button id="focusMode" aria-pressed="false">专注</button><button id="new">新建</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button class="main" id="publish">公开发布</button></header>
+<div id="studio">
+<aside id="shelf" aria-label="本机笔记">
+<div class="shelf-top"><strong>我的笔记</strong><button id="collapse" aria-label="收起笔记侧栏">收起</button></div>
+<input type="search" id="lookup" placeholder="搜索标题、标签、正文" aria-label="搜索本机笔记侧栏">
+<div id="filters"><button data-tab="all" aria-pressed="true">最近</button><button data-tab="pending" aria-pressed="false">待同步</button><button data-tab="outline" aria-pressed="false">本文目录</button></div>
+<div id="shelfList"></div>
+<button id="manage">管理草稿与历史</button>
+</aside>
 <main id="editorMain"><section class="meta">
 <input id="title" placeholder="给笔记起个标题" aria-label="标题">
 <div class="row"><select id="kind" aria-label="类型"><option>知识点笔记</option><option>错题记录</option><option>阶段总结</option><option>普通文章</option></select>
 <input id="tags" placeholder="标签，用逗号分隔" aria-label="标签"></div>
 </section>
-<div class="tools"><button id="tpl">模板</button><button id="heading">标题</button><button id="bold">加粗</button><button id="code">代码</button><button id="picture">图片</button><input hidden type="file" id="pick" accept="image/jpeg,image/png,image/webp"><button id="switch">预览</button></div>
+<div class="tools"><button id="expand" aria-label="展开笔记侧栏">笔记侧栏</button><details id="recent"><summary>最近编辑</summary><div id="recentList"></div></details><button id="tpl">模板</button><button id="heading">标题</button><button id="bold">加粗</button><button id="italic">斜体</button><button id="table">表格</button><select id="lang" aria-label="代码语言"><option>java</option><option>cpp</option><option>c</option><option>python</option><option>javascript</option><option>sql</option><option>bash</option><option>text</option></select><button id="code">代码</button><button id="picture">图片</button><input hidden type="file" id="pick" accept="image/jpeg,image/png,image/webp"><button id="switch">预览</button></div>
 <div id="paper"><textarea id="body" spellcheck="false" placeholder="开始写 Markdown，也可以粘贴截图…" aria-label="正文"></textarea><article id="view" aria-label="预览"></article></div>
-<footer><span id="status" role="status"></span><button id="copy">复制全文</button><button id="cloud">存到私有仓库</button></footer>
-</main>
+<footer><span id="status" role="status"></span><button id="download">下载 .md</button><button id="copy">复制全文</button><label><input id="auto" type="checkbox">自动备份到私库</label><button id="cloud">存到私有仓库</button></footer>
+</main></div>
 <main id="arrangeMain" hidden>
 <div class="arrange-head"><div><h1>目录编排</h1><p class="arrange-sub">拖动章节和笔记，或使用 ↑ ↓ 与「移动到章节」，决定学习手册里出现的章节与顺序。空章节会保留在这里，放进笔记后才会出现在学习手册；没放进章节的笔记不会显示。</p></div>
 <div class="arrange-actions"><button id="arrangeRefresh" type="button" data-action="refresh">刷新</button><button id="arrangeUndo" type="button" data-action="undo" disabled>撤销</button><button class="main" id="arrangeSave" type="button" data-action="save" disabled>保存编排</button></div></div>
@@ -31,9 +39,9 @@
 <dialog id="box"><button id="close">关闭</button><h2 id="caption"></h2>
 <section id="settings"><p>只在自己的设备上使用。默认令牌只在当前页面内存中使用，刷新后重新连接。勾选「记住此设备」后，令牌保存在本机浏览器里，下次打开自动连接；公共电脑不要勾选。请勿将令牌写入笔记或聊天。</p>
 <p>在 GitHub 创建短期 <a target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">细粒度令牌 ↗</a>，仓库访问选择 bufault.github.io 与 bufault-drafts，授予 Contents 读写权限。</p>
-<p>跨设备草稿保存在私有仓库 bufault-drafts；两台设备分别连接，手动存取。</p>
+<p>跨设备草稿保存在私有仓库 bufault-drafts；两台设备分别连接，可开启自动备份。换设备前确认已同步，再从笔记库打开私有草稿。</p>
 <p><label><input type="checkbox" id="remember"> 记住此设备</label></p>
 <input type="password" id="pat" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub 细粒度令牌"><button class="main" id="login">连接</button><button id="logout">断开并忘记</button></section>
-<section id="library"><div class="tools"><button id="local">本机</button><button id="remote">私有草稿</button><button id="posts">已发布</button></div><div id="list"></div></section>
-<section id="fallback"><textarea readonly id="full"></textarea><a id="manual" target="_blank" rel="noopener">在 GitHub 新建文件 ↗</a></section>
+<section id="library"><div class="tools"><button id="local">本机</button><button id="versions">当前笔记历史</button><button id="trash">回收站</button><button id="remote">私有草稿</button><button id="posts">已发布</button></div><input id="find" type="search" placeholder="搜索本机标题、标签或正文" aria-label="搜索本机笔记"><div id="list"></div></section>
+<section id="release"><p id="summary"></p><select id="chapter" aria-label="发布章节"></select><input id="chapterTitle" placeholder="例如 Java / 基础语法" aria-label="新章节名称"><button class="main" id="confirmPublish">确认公开发布</button></section><section id="fallback"><textarea readonly id="full"></textarea><a id="manual" target="_blank" rel="noopener">在 GitHub 新建文件 ↗</a></section>
 <div id="msg" role="status"></div></dialog></body></html>

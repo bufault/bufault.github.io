@@ -66,6 +66,27 @@
     });
   }
 
+  // Keep the stored chapter order. Group adjacent paths for display only.
+  const groups=[];
+  for(const chapter of $$('.toc-chapter')){
+    const title=$('.st',chapter);
+    const parts=title.textContent.split('/').map(s=>s.trim()).filter(Boolean);
+    if(parts.length<2){groups.length=0;continue}
+    title.textContent=parts.pop();
+    let parent=chapter.parentElement;
+    for(const [i,name] of parts.entries()){
+      if(groups[i]?.name!==name){
+        groups.length=i;
+        const details=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent=name;details.className='toc-folder';details.open=true;details.append(summary);
+        if(i===0)chapter.before(details);else parent.append(details);
+        groups.push({name,details});
+      }
+      parent=groups[i].details;
+    }
+    groups.length=parts.length;
+    parent.append(chapter);
+  }
   const allButton = $('#allSections');
   const allCount = $('#allCount');
   const typeChips = $$('[data-type-filter]');
@@ -261,7 +282,25 @@
       chapter.button.classList.toggle('is-empty', count === 0);
     }
     if (allCount) allCount.textContent = String(baseCount);
-    const shown = cards.filter(card => !card.hidden).length;
+    const visibleCards = cards.filter(card => !card.hidden);
+    const shown = visibleCards.length;
+    visibleCards.forEach((card, i) => {
+      let nav = $('.reading-links',card);
+      if (!nav) {
+        nav=document.createElement('nav');
+        nav.className='reading-links';
+        card.append(nav);
+      }
+      nav.replaceChildren();
+      for(const [label,target] of [['上一篇',visibleCards[i-1]],['下一篇',visibleCards[i+1]]]){
+        if(!target) continue;
+        const link=document.createElement('a');
+        link.href='#'+target.id;
+        link.textContent=label+' · '+$('h3',target).textContent;
+        link.onclick=e=>{e.preventDefault();goToCard(target)};
+        nav.append(link);
+      }
+    });
     if (shownCount) shownCount.textContent = String(shown);
     if (totalCount) totalCount.textContent = String(cards.length);
     if (empty) empty.hidden = shown > 0;
@@ -269,6 +308,10 @@
       emptyTitle.textContent = shown === 0
         ? (cards.length ? '没有符合条件的学习笔记' : '还没有可以显示的学习笔记')
         : '';
+    }
+    for(const group of $$('.toc-folder')){
+      group.hidden=!$$('.toc-item',group).some(link=>!link.hidden);
+      if(state.q||group.querySelector('[aria-pressed="true"]'))group.open=true;
     }
     syncControls();
     updateTocOpen();
@@ -370,6 +413,28 @@
     });
   }
 
+  try {
+    const saved=JSON.parse(localStorage.getItem('bf.reading'));
+    const last=cardById.get(saved?.id);
+    if(last&&!location.hash&&!location.search){
+      const resume=document.createElement('button');
+      resume.className='resume-reading';
+      resume.textContent='继续阅读 · '+$('h3',last).textContent;
+      resume.onclick=()=>{
+        if(last.hidden){location.href=location.pathname+'#'+last.id;return}
+        window.scrollTo({top:last.getBoundingClientRect().top+scrollY+saved.offset,behavior:smoothBehavior});
+        resume.hidden=true;
+      };
+      chaptersRoot.before(resume);
+    }
+    const remember=()=>{
+      if(!activeCard||activeCard.hidden)return;
+      const rect=activeCard.getBoundingClientRect();
+      if(rect.top<innerHeight&&rect.bottom>0)localStorage.setItem('bf.reading',JSON.stringify({id:activeCard.id,offset:-rect.top}));
+    };
+    window.addEventListener('pagehide',remember);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)remember()});
+  }catch{}
   if (searchInput) searchInput.value = state.q;
   syncControls();
   applyFilters();

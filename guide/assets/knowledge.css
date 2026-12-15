@@ -358,3 +358,7 @@ body.menu-open { overflow: hidden; }
   html { scroll-behavior: auto; }
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.reading-links{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.6rem;margin-top:1rem;font-size:.9rem;overflow-wrap:anywhere}.reading-links:empty{display:none}.resume-reading{padding:.65em 1em;margin-bottom:1em;color:inherit;background:transparent;border:1px solid currentColor;border-radius:1em;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+
+.toc-folder{padding-left:.6rem}.toc-folder summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere;padding:.4rem 0}
