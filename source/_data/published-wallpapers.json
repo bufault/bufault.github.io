@@ -1,0 +1,32 @@
+[
+  {
+    "id": "elaina",
+    "title": "伊蕾娜·夜晚",
+    "group": "窗边伊蕾娜",
+    "option": "夜晚",
+    "credit": "夜莺Night（动态制作）；あずーる azure（原画）",
+    "sourceURL": "https://steamcommunity.com/sharedfiles/filedetails/?id=3326873240",
+    "video": "/media/wallpapers/elaina.mp4",
+    "poster": "/media/wallpapers/elaina.jpg"
+  },
+  {
+    "id": "rain",
+    "title": "雨景",
+    "group": "其他壁纸",
+    "option": "雨景",
+    "credit": "Waiting 博客（素材来源）",
+    "sourceURL": "https://waiting.org.cn/",
+    "video": "/media/wallpapers/rain.mp4",
+    "poster": "/media/wallpapers/rain.jpg"
+  },
+  {
+    "id": "orcharda",
+    "title": "伊蕾娜·果园春色",
+    "group": "其他壁纸",
+    "option": "果园春色",
+    "credit": "夜莺Night（动态制作）；あずーる azure（原画）",
+    "sourceURL": "https://steamcommunity.com/sharedfiles/filedetails/?id=3660962877",
+    "video": "/media/wallpapers/orcharda.mp4",
+    "poster": "/media/wallpapers/orcharda.jpg"
+  }
+]

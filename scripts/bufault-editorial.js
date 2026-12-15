@@ -106,7 +106,10 @@ const featuredPost = () => {
 
 function journalMasthead() {
   const feature = featuredPost()
+  const library=hexo.locals.get('data')?.['published-wallpapers']
+  const available=Array.isArray(library)&&library.some(item=>typeof item.id==='string'&&/^[a-z0-9-]+$/.test(item.id)&&fs.existsSync(path.join(hexo.source_dir,'media','wallpapers',item.id+'.mp4')))
   return masthead.replace('%%FEATURED_URL%%', feature ? escape(href(feature)) : '/archives/')
+    .replace('<div class="bf-appearance-files">',available?'<p class="bf-appearance-note"><a href="/wallpapers/">浏览站点壁纸 ↗</a></p><div class="bf-appearance-files">':'<div class="bf-appearance-files">')
 }
 
 function journalEntries() {
