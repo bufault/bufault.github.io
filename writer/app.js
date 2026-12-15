@@ -1,6 +1,15 @@
 import MarkdownIt from 'markdown-it'
 import {load,dump,JSON_SCHEMA} from 'js-yaml'
 import Sortable from 'sortablejs'
+const embedded=window.parent!==window&&new URLSearchParams(location.search).has('embedded')
+const notifyDesk=kind=>{if(embedded)parent.postMessage({kind},location.origin)}
+if(embedded)document.body.classList.add('embedded','compact')
+else if(location.pathname==='/write/'&&window.top===window){
+ const destination=new URL('/docs/',location.origin)
+ for(const [key,value] of new URLSearchParams(location.search))if(['edit','view'].includes(key))destination.searchParams.set(key,value)
+ destination.searchParams.set('panel','write')
+ location.replace(destination)
+}
 const templates=/*TEMPLATES*/[]
 const $=id=>document.getElementById(id), md=new MarkdownIt({html:false})
 const fields=['title','kind','tags','body'],repo='bufault.github.io',drafts='bufault-drafts',outlinePath='/contents/source/_data/docs-outline.yml',groupOrder=['知识点笔记','错题记录','阶段总结']
@@ -459,7 +468,7 @@ async function openPendingEdit(){
  const file=pendingEdit
  await openPublished(file)
  pendingEdit=''
- history.replaceState(null,'',location.pathname)
+ if(!embedded)history.replaceState(null,'',location.pathname)
 }
 async function remoteCopy(f,cloud){
  const path=(cloud?'/contents/':directory)+encodeURIComponent(f.name)+'?ref=main'
@@ -723,7 +732,7 @@ $('confirmPublish').onclick=run(async()=>{
  await api(repo,'/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
  note.sha=sha;note.meta=parsed.meta;note.pending=true
  $('box').close()
- if(save(true))status('已提交 · 等待 GitHub 部署')
+ if(save(true)){status('已提交 · 等待 GitHub 部署');preview();notifyDesk('submitted')}
  queueBackup()
 })
 function arrangeSafeId(value){
@@ -810,7 +819,8 @@ function parseArrangeFrontmatter(raw,file){
  const categories=[meta.categories??[]].flat(Infinity).map(String)
  const kind=groupOrder.find(group=>categories.includes(group))
  if(!kind||meta.hidden||meta.password||meta.published===false||meta.docs===false)return null
- const timestamp=Date.parse(meta.date??'')
+ const dateText=String(meta.date??'')
+ const timestamp=Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d)?$/.test(dateText)?dateText.replace(' ','T')+'+08:00':dateText)
  if(Number.isFinite(timestamp)&&timestamp>Date.now())return null
  const fallback=file.split('/').pop().replace(/\.md$/i,'')
  const title=String(meta.title||fallback).replace(/[\r\n]/g,' ')
@@ -1065,7 +1075,7 @@ function setMode(next,syncUrl=true){
  $('editorMain').hidden=next==='arrange'
  $('arrangeMain').hidden=next!=='arrange'
  $('modeSwitch').textContent=next==='arrange'?'返回写作':'编排'
- if(syncUrl){
+ if(syncUrl&&!embedded){
   const params=new URLSearchParams(location.search)
   if(next==='arrange')params.set('view','arrange')
   else params.delete('view')
@@ -1225,4 +1235,22 @@ async function restoreConnection(){
  $('auth').textContent='已连接';status(note.conflicted?'有版本冲突 · 自动备份已暂停，点存到私有仓库另存':'已连接 GitHub（本机已记住）')
  try{ if(mode==='arrange')await loadArrange();else {await openPendingEdit();queueBackup();refreshDraft()} }catch(e){status(e.message)}
 }
-run(restoreConnection)()
+if(embedded){
+ document.querySelector('header a').onclick=e=>{e.preventDefault();notifyDesk('read')}
+ window.addEventListener('message',e=>{
+  if(e.source!==parent||e.origin!==location.origin)return
+  const {kind,action,file,value}=e.data||{}
+  if(kind==='palette'){document.body.dataset.theme=value==='light'?'light':'dark';return}
+  if(kind!=='command')return
+  if(busy||$('box').open){status('请先完成当前操作');return}
+  if(action==='arrange'){if(mode!=='arrange')toggleArrangement();return}
+  if(mode==='arrange'){toggleArrangement();if(mode==='arrange')return}
+  if(action==='new')$('new').click()
+  if(action==='edit'&&safe(file)&&save()){
+   pendingEdit=file
+   if(token)run(openPendingEdit)()
+   else auth()
+  }
+ })
+}
+if(embedded||location.pathname!=='/write/')run(restoreConnection)().finally(()=>notifyDesk('ready'))

@@ -218,11 +218,8 @@ navbar:
       path: / 
       icon: fa-regular fa-house # can be empty
     学习笔记:
-      path: /notes/
-      icon: fa-solid fa-book-bookmark
-    学习手册:
       path: /docs/
-      icon: fa-solid fa-book-open
+      icon: fa-solid fa-book-bookmark
     归档:
       path: /archives/
       icon: fa-solid fa-box-archive
@@ -276,7 +273,7 @@ home:
     show_on_mobile: true # Whether to show sidebar navigation on mobile sheet menu
     links:
       学习笔记:
-        path: /notes/
+        path: /docs/
         icon: fa-solid fa-book-bookmark
       笔记归档:
         path: /archives/

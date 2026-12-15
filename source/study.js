@@ -15,7 +15,16 @@
     }
     swup.__bfIgnoreStandalone=true
   }
-  const init=()=>patchSwup(window.swup)
+  const init=()=>{
+    patchSwup(window.swup)
+    if(/^\/notes\/?$/.test(location.pathname))location.replace('/docs/'+location.search+location.hash)
+  }
+  document.addEventListener('click',e=>{
+    const a=e.target.closest('a[href]')
+    if(!a||a.origin!==location.origin||!/^\/(docs|write|notes)\//.test(a.pathname))return
+    a.removeAttribute('target')
+    a.setAttribute('data-no-swup','')
+  },true)
   if(window.swup)init()
   else document.addEventListener('DOMContentLoaded',init,{once:true})
 })()

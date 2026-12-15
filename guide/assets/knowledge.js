@@ -162,7 +162,7 @@
   const writeUrl = hashOverride => {
     const next = buildUrl(hashOverride);
     const current = location.pathname + location.search + location.hash;
-    if (next !== current) history.replaceState(null, '', next);
+    if (next !== current) history.replaceState(history.state, '', next);
   };
 
   const updateTocOpen = () => {
@@ -201,7 +201,7 @@
 
   const computeActive = () => {
     activeFrame = 0;
-    if (spyLocked) return;
+    if (spyLocked||document.body.classList.contains('writing')||document.body.classList.contains('single')) return;
     const topbar = $('.topbar');
     const threshold = (topbar ? topbar.getBoundingClientRect().height : 58) + 26;
     let next = null;
@@ -390,19 +390,140 @@
     }
   });
 
-  const goToCard = card => {
-    if (!card || card.hidden) return;
-    if (state.sec && state.sec !== card.dataset.sec) {
-      state.sec = card.dataset.sec;
-      manualFolds.clear();
-      syncControls();
-      applyFilters();
+  // The library remains mounted while one private editor handles all write actions.
+  const tabs=$('#workspaceTabs'),desk=$('#desk'),opened=new Map(),positions=new Map()
+  let current='home',lastRead='home',frame=null,ready=false,request=null
+  const first=location.hash.slice(1)
+  const initialPanel=params.get('panel'),initialFile=params.get('edit')
+  const label=card=>$('h3',card).textContent
+  const theme=()=>frame?.contentWindow?.postMessage({kind:'palette',value:root.dataset.theme},location.origin)
+  themeButton?.addEventListener('click',theme)
+  function rememberTabs(){
+    try{sessionStorage.setItem('bf.openTabs',JSON.stringify([...opened.keys()].filter(id=>cardById.has(id))))}catch{}
+  }
+  try{
+    for(const id of JSON.parse(sessionStorage.getItem('bf.openTabs')||'[]')){
+      if(cardById.has(id))opened.set(id,label(cardById.get(id)))
     }
-    writeUrl(`#${card.id}`);
-    lockSpy(card);
-    card.scrollIntoView({ behavior: smoothBehavior, block: 'start' });
-    flashCard(card, 260);
-  };
+  }catch{}
+  function drawTabs(){
+    tabs.replaceChildren()
+    for(const [key,title] of [['home','总览'],...opened]){
+      const wrap=document.createElement('span'),button=document.createElement('button')
+      wrap.className=key+(current===key?' selected':'')
+      button.textContent=title;button.title=title
+      if(current===key)button.setAttribute('aria-current','page')
+      button.onclick=()=>switchTo(key)
+      wrap.append(button)
+      if(cardById.has(key)){
+        const x=document.createElement('button')
+        x.textContent='×';x.setAttribute('aria-label','关闭 '+title)
+        x.onclick=()=>{
+          opened.delete(key);positions.delete(key)
+          if(key===current)switchTo([...opened.keys()].at(-1)||'home')
+          else drawTabs()
+        }
+        wrap.append(x)
+      }
+      tabs.append(wrap)
+    }
+    rememberTabs()
+    const active=$('.selected',tabs)
+    if(active)tabs.scrollLeft=active.offsetLeft-tabs.offsetLeft-30
+  }
+  function switchTo(key,push=true){
+    const card=cardById.get(key)
+    if(!card&&!['home','editor','submitted'].includes(key))key='home'
+    if(key==='submitted'&&!$('#publishedPreview'))key='home'
+    const old=current
+    positions.set(old,scrollY)
+    current=key
+    if(card||key==='home')lastRead=key
+    closeMenu()
+    document.body.classList.toggle('writing',key==='editor'||key==='submitted')
+    document.body.classList.toggle('single',!!card)
+    desk.hidden=key!=='editor'&&key!=='submitted'
+    if(frame)frame.hidden=key!=='editor'
+    if($('#publishedPreview'))$('#publishedPreview').hidden=key!=='submitted'
+    for(const el of [...cards,...chapterBlocks])el.classList.remove('picked')
+    if(card){
+      if(card.hidden){
+        state.sec='';state.q='';state.type.clear();state.tag.clear()
+        searchInput.value='';applyFilters()
+      }
+      opened.set(key,label(card))
+      card.classList.add('picked');card.closest('.chapter-block').classList.add('picked')
+      setActive(card)
+    }
+    if(key==='editor')opened.set(key,'写作')
+    drawTabs()
+    const baseURL=new URL(buildUrl(card?'#'+key:''),location.href)
+    if(key==='editor')baseURL.searchParams.set('panel','write')
+    const url=baseURL.pathname+baseURL.search+baseURL.hash
+    if(push&&old!==key)history.pushState({panel:key},'',url)
+    else history.replaceState({panel:key},'',url)
+    window.scrollTo({top:positions.get(key)||0,behavior:'instant'})
+  }
+  const goToCard=card=>{if(card)switchTo(card.id)}
+  function openDesk(action='resume',file=''){
+    switchTo('editor')
+    if(!frame){
+      frame=document.createElement('iframe')
+      frame.title='笔记工坊'
+      frame.src='/write/?embedded=1'
+      desk.append(frame)
+    }
+    if(action!=='resume')request={kind:'command',action,file}
+    sendRequest()
+  }
+  function sendRequest(){
+    if(!ready)return
+    theme()
+    if(request){frame.contentWindow.postMessage(request,location.origin);request=null}
+  }
+  window.addEventListener('message',event=>{
+    if(!frame||event.origin!==location.origin||event.source!==frame.contentWindow)return
+    const data=event.data
+    if(data?.kind==='ready'){ready=true;sendRequest()}
+    if(data?.kind==='read')switchTo(lastRead)
+    if(data?.kind==='submitted'){
+      $('#publishedPreview')?.remove()
+      const preview=document.createElement('article'),message=document.createElement('p')
+      preview.id='publishedPreview';preview.className='card markdown'
+      message.textContent='已提交 · 当前为本机预览，等待网站更新'
+      preview.append(message,frame.contentDocument.getElementById('view').cloneNode(true))
+      desk.append(preview)
+      opened.set('submitted','发布预览')
+      if(current==='editor')switchTo('submitted')
+    }
+  })
+  document.addEventListener('click',e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+    const link=e.target.closest('a')
+    if(!link||link.origin!==location.origin)return
+    if(link.pathname==='/write/'){
+      e.preventDefault();e.stopPropagation()
+      const args=new URL(link.href).searchParams
+      openDesk(args.has('edit')?'edit':args.get('view')==='arrange'?'arrange':link.classList.contains('write-link')?'resume':'new',args.get('edit')||'')
+    }else if(link.matches('.brand')){
+      e.preventDefault();switchTo('home')
+    }
+  },true)
+  for(const card of cards){
+    const h=$('h3',card),b=document.createElement('button')
+    b.textContent=h.textContent;b.onclick=()=>goToCard(card);h.replaceChildren(b)
+  }
+  for(const input of [searchInput,searchClear,allButton,...typeChips,...tagChips,...[...chapterInfo.values()].map(c=>c.button)]){
+    input?.addEventListener(input===searchInput?'input':'click',()=>{if(current!=='home')switchTo('home')},true)
+  }
+  window.addEventListener('popstate',e=>{
+    const key=e.state?.panel||location.hash.slice(1)||'home'
+    if(key==='editor'&&!frame)openDesk()
+    else switchTo(key,false)
+  })
+  window.addEventListener('pagehide',()=>{
+    try{sessionStorage.setItem('bf.lastPosition',JSON.stringify([current,scrollY]))}catch{}
+  })
   for (const link of entryLinks) {
     link.addEventListener('click', event => {
       event.preventDefault();
@@ -421,7 +542,7 @@
       resume.className='resume-reading';
       resume.textContent='继续阅读 · '+$('h3',last).textContent;
       resume.onclick=()=>{
-        if(last.hidden){location.href=location.pathname+'#'+last.id;return}
+        goToCard(last)
         window.scrollTo({top:last.getBoundingClientRect().top+scrollY+saved.offset,behavior:smoothBehavior});
         resume.hidden=true;
       };
@@ -441,19 +562,13 @@
   window.addEventListener('scroll', scheduleActive, { passive: true });
   window.addEventListener('resize', scheduleActive);
 
-  if (location.hash) {
-    const card = cardById.get(location.hash.slice(1));
-    if (card && !card.hidden) {
-      setTimeout(() => {
-        lockSpy(card);
-        card.scrollIntoView({ block: 'start' });
-        flashCard(card, 100);
-      }, 0);
-    } else {
-      writeUrl('');
-      scheduleActive();
-    }
-  } else {
-    scheduleActive();
+  if(initialPanel==='write'){current='editor';openDesk(initialFile?'edit':params.get('view')==='arrange'?'arrange':'resume',initialFile||'')}
+  else if(history.state?.panel==='editor')openDesk()
+  else switchTo(cardById.has(first)?first:'home',false)
+  if(performance.getEntriesByType('navigation')[0]?.type==='reload'){
+    try{
+      const [id,y]=JSON.parse(sessionStorage.getItem('bf.lastPosition'))
+      if(id===current)window.scrollTo(0,y)
+    }catch{}
   }
 })();

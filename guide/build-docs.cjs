@@ -7,6 +7,7 @@ const yaml = require('js-yaml')
 const MarkdownIt = require('markdown-it')
 const hljs = require('highlight.js')
 
+process.env.TZ = 'Asia/Shanghai'
 const ROOT = process.cwd()
 const POSTS_DIR = path.join(ROOT, 'source', '_posts')
 const OUTLINE_FILE = path.join(ROOT, 'source', '_data', 'docs-outline.yml')
@@ -232,11 +233,11 @@ function sidebarHtml(chapters, tags) {
 function cardsHtml(chapters) {
   return chapters.map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
     <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
-    ${chapter.notes.map(note => `<article class="card" id="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
+    ${chapter.notes.map(note => `<article class="card" data-file="${escapeHtml(note.file)}" id="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
       <header class="card-head">
         <span class="card-no">${note.no}</span>
         <h3>${escapeHtml(note.title)}</h3>
-        <a class="edit-link" href="${escapeHtml(editHref(note.file))}" target="_blank" rel="noopener" title="编辑这篇笔记">编辑</a>
+        <a class="edit-link" href="${escapeHtml(editHref(note.file))}" title="编辑这篇笔记">编辑</a>
       </header>
       <div class="meta">
         <span class="badge ${badgeClass(note.type)}">${escapeHtml(note.type)}</span>
@@ -248,7 +249,7 @@ function cardsHtml(chapters) {
   </section>`).join('\n  ')
 }
 
-const themeInit = `<script>(function(){try{var k='bf-docs-theme',t=localStorage.getItem(k);if(t!=='light'&&t!=='dark')t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>`
+const themeInit = `<script>(function(){try{var k='bf-docs-theme',t=localStorage.getItem(k);if(t!=='light'&&t!=='dark')t='dark';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})()</script>`
 const themeIcon = '<svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg><svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.1A8.5 8.5 0 0 1 9.9 3.5 8.5 8.5 0 1 0 20.5 14.1Z"></path></svg>'
 
 function pageHead(title, description, version) {
@@ -268,20 +269,20 @@ function indexHtml(notes, chapters, tags, version) {
   const total = notes.length
   return `<!doctype html>
 <html lang="zh-CN" data-theme="light">
-${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知识整理成一本随时可以翻的笔记。', version)}
+${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的知识整理成一本随时可以翻的笔记。', version)}
 <body class="docs-page">
 <header class="topbar">
   <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="打开目录" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
-  <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习手册</span></a>
+  <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习笔记</span></a>
   <form class="search" id="searchForm" role="search">
     <span class="search-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg></span>
     <input id="searchInput" type="search" placeholder="搜索标题、标签或正文…" aria-label="搜索学习笔记" autocomplete="off" spellcheck="false">
     <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索" hidden>×</button>
   </form>
   <div class="top-actions">
-    <a class="top-link" href="/write/?view=arrange" target="_blank" rel="noopener">编排</a>
+    <a class="top-link" href="/write/?view=arrange">编排</a>
     <a class="top-link guide-link" href="/docs/writing.html">写作指南</a>
-    <a class="top-link write-link" href="/write/" target="_blank" rel="noopener">写笔记</a>
+    <a class="top-link write-link" href="/write/">写笔记</a>
     <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
   </div>
 </header>
@@ -289,6 +290,8 @@ ${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知
 <div class="layout">
   ${sidebarHtml(chapters, tags)}
   <main class="content">
+    <nav id="workspaceTabs" aria-label="已打开的笔记"></nav>
+    <section id="desk" hidden></section>
     <div class="doc">
       <section class="doc-hero" id="docTop" aria-labelledby="docTitle">
         <div class="doc-hero-label">BUFAULT　/　学习手册</div>
@@ -298,14 +301,14 @@ ${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知
       <div class="doc-meta">
         <div class="stat" aria-live="polite">当前显示 <b id="cnt">${total}</b> 条，共 <span id="tot">${total}</span> 条</div>
         <div class="doc-links">
-          <a href="/write/" target="_blank" rel="noopener">＋ 写一篇学习笔记</a>
+          <a href="/write/">＋ 写一篇学习笔记</a>
           <a href="/docs/writing.html">写作与编辑说明 →</a>
         </div>
       </div>
       <div class="empty" id="empty"${total ? ' hidden' : ''}>
         <h2 id="emptyTitle">${total ? '没有符合条件的学习笔记' : '还没有可以显示的学习笔记'}</h2>
-        <p>在笔记工坊写一篇「知识点笔记」「错题记录」或「阶段总结」，发布后到「编排」把它放进章节。</p>
-        <div class="doc-links"><a href="/write/" target="_blank" rel="noopener">去写笔记</a><a href="/docs/writing.html">查看写作说明</a></div>
+        <p>在笔记工坊写一篇「知识点笔记」「错题记录」或「阶段总结」，发布时选择已有章节或创建新章节。</p>
+        <div class="doc-links"><a href="/write/">去写笔记</a><a href="/docs/writing.html">查看写作说明</a></div>
       </div>
       <div id="chapters">
         ${cardsHtml(chapters)}
@@ -333,8 +336,8 @@ ${pageHead('写作与归档 · 学习手册', '学习手册的写作、发布与
   <span class="page-label">写作与归档</span>
   <div class="top-actions">
     <a class="top-link" href="/docs/">← 返回手册</a>
-    <a class="top-link" href="/write/?view=arrange" target="_blank" rel="noopener">编排</a>
-    <a class="top-link write-link" href="/write/" target="_blank" rel="noopener">写笔记</a>
+    <a class="top-link" href="/write/?view=arrange">编排</a>
+    <a class="top-link write-link" href="/write/">写笔记</a>
     <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
   </div>
 </header>
