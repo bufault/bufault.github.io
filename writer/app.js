@@ -1,12 +1,12 @@
 const templates=/*TEMPLATES*/[]
 const el=id=>document.getElementById(id)
-const fields=['title','tags','kind','body']
+const fields=['title','tags','kind','body','subject']
 const key='bufault.writer.v1'
 let file='note-'+Date.now()+'.md'
 try{
  const old=JSON.parse(localStorage.getItem(key))
  if(old){
-   for(const id of fields)el(id).value=old[id]
+   for(const id of fields)el(id).value=old[id]??''
    file=old.file
    el('status').textContent='已恢复本机草稿'
  }
@@ -56,7 +56,7 @@ el('copy').onclick=async()=>{
  if(!title||!bodyField.value.trim()){alert('请填写标题和正文');return}
  const tags=el('tags').value.split(/[,，]/).map(t=>t.trim()).filter(Boolean)
  const date=new Date(Date.now()+28800000).toISOString().slice(0,19).replace('T',' ')
- const text=['---','title: '+JSON.stringify(title),'date: '+date,'categories: '+JSON.stringify([el('kind').value]),'tags: '+JSON.stringify(tags),'thumbnail: /images/hutao-m3m98y.png','---','',bodyField.value].join('\n')
+ const text=['---','title: '+JSON.stringify(title),'date: '+date,'categories: '+JSON.stringify([el('kind').value]),'subject: '+JSON.stringify(el('subject').value.trim()),'tags: '+JSON.stringify(tags),'thumbnail: /images/hutao-m3m98y.png','---','',bodyField.value].join('\n')
  const manual=el('manual')
  el('publish').open=true
  try{

@@ -220,6 +220,9 @@ navbar:
     学习笔记:
       path: /notes/
       icon: fa-solid fa-book-bookmark
+    学习手册:
+      path: https://bufault.github.io/docs/
+      icon: fa-solid fa-book-open
     归档:
       path: /archives/
       icon: fa-solid fa-box-archive

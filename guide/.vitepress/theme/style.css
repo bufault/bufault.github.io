@@ -1,0 +1,13 @@
+:root{--vp-c-brand-1:#a33854;--vp-c-brand-2:#923047;--vp-c-brand-3:#98364e}
+.dark{--vp-c-brand-1:#ffabb6;--vp-c-brand-2:#ffcad2}
+.vp-doc .moon{background:linear-gradient(90deg,#101d37ed,transparent 85%),var(--moon-art) 60% 32%/cover;padding:clamp(22px,4vw,42px);color:white;border-radius:18px}
+.vp-doc .moon div{font-size:12px;letter-spacing:.13em;color:#ffdfb3}
+.vp-doc .moon h1{margin:20px 0 8px;color:white}
+.shelves{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:24px 0}
+.vp-doc .shelves a{display:grid;padding:14px;border-radius:12px;background:var(--vp-c-bg-soft);font-size:13px;color:var(--vp-c-text-2);text-decoration:none}
+.shelves b{font-size:16px;color:var(--vp-c-text-1);margin:8px 0}
+.shelves small,.shelves a:hover b{color:var(--vp-c-brand-1)}
+.opening{border-left:3px solid var(--vp-c-brand-1);padding-left:16px;line-height:2}
+.vp-doc .entry{display:flex;gap:16px;padding:14px 0;border-bottom:1px solid var(--vp-c-divider);text-decoration:none;overflow-wrap:anywhere}
+.entry span{color:var(--vp-c-text-2);font-size:14px}
+@media(max-width:540px){.shelves{gap:5px}.vp-doc .shelves a{padding:8px}.shelves b{font-size:14px}}

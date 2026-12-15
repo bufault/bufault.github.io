@@ -10,3 +10,7 @@ _multiconfig.yml
 /source/images/banner-furina.jpg
 /source/images/banner-hutao.jpg
 /source/images/sakura-bay.png
+
+/guide/generated/
+/guide/.vitepress/cache/
+/guide/.vitepress/dist/
