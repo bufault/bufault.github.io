@@ -7,7 +7,8 @@
     "clean": "hexo clean",
     "deploy": "hexo deploy",
     "server": "hexo server",
-    "docs": "node guide/build-docs.cjs"
+    "docs": "node guide/build-docs.cjs",
+    "postbuild": "node tools/copy-original-wallpapers.cjs"
   },
   "hexo": {
     "version": "8.1.2"
