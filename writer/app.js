@@ -3,9 +3,11 @@ import {load,dump,JSON_SCHEMA} from 'js-yaml'
 const templates=/*TEMPLATES*/[]
 const $=id=>document.getElementById(id), md=new MarkdownIt({html:false})
 const fields=['title','kind','subject','tags','order','body'],repo='bufault.github.io',drafts='bufault-drafts'
-const prefix='bf.note.2.',id=()=>Date.now()+'-'+Math.random().toString(36).slice(2,9)
+const prefix='bf.note.2.',tokenKey='bf.pat.1',id=()=>Date.now()+'-'+Math.random().toString(36).slice(2,9)
 let note,token='',busy=false
 const status=s=>$('status').textContent=s
+const storedToken=()=>{try{return localStorage.getItem(tokenKey)||''}catch{return ''}}
+const storeToken=v=>{try{v?localStorage.setItem(tokenKey,v):localStorage.removeItem(tokenKey);return true}catch{return false}}
 const encode=s=>btoa(Array.from(new TextEncoder().encode(s),n=>String.fromCharCode(n)).join(''))
 const decode=s=>new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))
 const safe=s=>typeof s==='string'&&s.length<250&&!/[\\/\0]/.test(s)&&s.endsWith('.md')
@@ -36,7 +38,7 @@ function modal(section,name){
  $('caption').textContent=name;$('msg').textContent=''
  if(!$('box').open)$('box').showModal()
 }
-function auth(){modal('settings','连接 GitHub')}
+function auth(){$('remember').checked=!!storedToken();modal('settings','连接 GitHub')}
 function run(fn){return async()=>{
  if(busy)return
  busy=true
@@ -48,6 +50,12 @@ async function api(project,path='',data){
  const r=await fetch('https://api.github.com/repos/bufault/'+project+path,{method:data?'PUT':'GET',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
  if(!r.ok)throw Error(({401:'令牌无效或已过期',403:'没有读写权限或请求过于频繁',404:'未找到仓库或文件，请检查授权',409:'版本已变动，请先备份，再重新打开最新版本',422:'文件已存在或数据无效，请检查版本'})[r.status]||'GitHub 请求失败 '+r.status)
  return r.json()
+}
+async function checkToken(value){
+ const old=token;token=value
+ try{
+  if(!(await api(repo)).permissions?.push)throw Error('账号无推送权限')
+ }catch(e){token=old;throw e}
 }
 async function privateRepo(){
  const info=await api(drafts)
@@ -90,14 +98,13 @@ $('body').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();image(
 $('close').onclick=()=>$('box').close()
 $('box').onclose=()=>{$('pat').value=''}
 $('auth').onclick=auth
-$('logout').onclick=()=>{token='';$('auth').textContent='连接 GitHub';$('box').close();status('已断开')}
+$('logout').onclick=()=>{token='';storeToken('');$('auth').textContent='连接 GitHub';$('box').close();status('已断开并清除本机令牌')}
 $('login').onclick=run(async()=>{
  const value=$('pat').value.trim();$('pat').value=''
  if(!/^github_pat_[a-zA-Z0-9_]+$/.test(value))throw Error('请使用 GitHub 细粒度令牌')
- token=value
- try{if(!(await api(repo)).permissions?.push)throw Error('账号无推送权限')}
- catch(e){token='';$('auth').textContent='连接 GitHub';throw e}
- $('auth').textContent='已连接';$('box').close();status('已连接 GitHub')
+ await checkToken(value)
+ const remember=$('remember').checked,saved=remember?storeToken(value):(storeToken(''),true)
+ $('auth').textContent='已连接';$('box').close();status(saved?(remember?'已连接 GitHub（本机已记住）':'已连接 GitHub'):'已连接 GitHub，但浏览器不允许记住令牌')
 })
 $('new').onclick=run(()=>{if(save())show()})
 $('copy').onclick=run(async()=>{
@@ -176,4 +183,12 @@ try{
  if(!current){const old=JSON.parse(localStorage.getItem('bufault.writer.v1'));if(old&&safe(old.file))current={...old,id:id()}}
 }catch{}
 show(current)
-
+async function restoreConnection(){
+ const saved=storedToken()
+ if(!saved)return
+ if(!/^github_pat_[a-zA-Z0-9_]+$/.test(saved)){storeToken('');return}
+ $('auth').textContent='连接中…'
+ try{await checkToken(saved);$('auth').textContent='已连接';status('已连接 GitHub（本机已记住）')}
+ catch{$('auth').textContent='连接 GitHub';storeToken('');status('本机保存的连接已失效，请重新连接')}
+}
+restoreConnection()

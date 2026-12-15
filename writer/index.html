@@ -14,10 +14,11 @@
 <footer><span id="status" role="status"></span><button id="copy">复制全文</button><button id="cloud">存到私有仓库</button></footer>
 </main>
 <dialog id="box"><button id="close">关闭</button><h2 id="caption"></h2>
-<section id="settings"><p>只在自己的设备上使用。令牌仅在当前页面内存中使用，刷新后重新连接。请勿将令牌写入笔记或聊天。</p>
-<p>在 GitHub 创建短期 <a target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">细粒度令牌 ↗</a>，仅选 bufault.github.io，授予 Contents 读写权限。</p>
-<p>跨设备草稿可选。先<a target="_blank" rel="noopener" href="https://github.com/new?name=bufault-drafts">新建 bufault-drafts ↗</a>，选 Private 并添加 README，再将此仓库也选入令牌。两台设备分别连接，手动存取。</p>
-<input type="password" id="pat" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub 细粒度令牌"><button class="main" id="login">连接</button><button id="logout">断开</button></section>
+<section id="settings"><p>只在自己的设备上使用。默认令牌只在当前页面内存中使用，刷新后重新连接。勾选「记住此设备」后，令牌保存在本机浏览器里，下次打开自动连接；公共电脑不要勾选。请勿将令牌写入笔记或聊天。</p>
+<p>在 GitHub 创建短期 <a target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new">细粒度令牌 ↗</a>，仓库访问选择 bufault.github.io 与 bufault-drafts，授予 Contents 读写权限。</p>
+<p>跨设备草稿保存在私有仓库 bufault-drafts；两台设备分别连接，手动存取。</p>
+<p><label><input type="checkbox" id="remember"> 记住此设备</label></p>
+<input type="password" id="pat" placeholder="github_pat_…" autocomplete="off" aria-label="GitHub 细粒度令牌"><button class="main" id="login">连接</button><button id="logout">断开并忘记</button></section>
 <section id="library"><div class="tools"><button id="local">本机</button><button id="remote">私有草稿</button><button id="posts">已发布</button></div><div id="list"></div></section>
 <section id="fallback"><textarea readonly id="full"></textarea><a id="manual" target="_blank" rel="noopener">在 GitHub 新建文件 ↗</a></section>
 <div id="msg" role="status"></div></dialog></body></html>
