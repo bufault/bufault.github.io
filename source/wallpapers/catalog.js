@@ -1,4 +1,5 @@
-(() => {
+(async () => {
+ const clock=await import('/wallpaper-resume.js').catch(()=>null);
  const list=JSON.parse(document.getElementById('bf-wallpaper-data').textContent);
  const byId=new Map(list.map(x=>[x.id,x]));
  const $=id=>document.getElementById(id);
@@ -17,8 +18,10 @@
  }
  function select(item){
   if(!item||busy)return;
+  if(item===current){play();return;}
+  clock?.save(movie);
   movie.pause();movie.classList.remove('playing');movie.removeAttribute('src');movie.load();
-  current=item;still.src=item.poster;
+  current=item;clock?.track(movie,item.video);still.src=item.poster;
   $('description').textContent=item.title;
   const source=document.createElement('a');source.href=item.sourceURL;source.textContent='作品来源';
   credit.replaceChildren(document.createTextNode(item.credit+' · '),source);
@@ -37,7 +40,7 @@
      const t=db.transaction('settings','readwrite');
      t.oncomplete=()=>{db.close();resolve();};
      t.onabort=t.onerror=()=>{db.close();reject(t.error);};
-     t.objectStore('settings').put({name:item.title,blob,poster},'wallpaper');
+     t.objectStore('settings').put(clock?{name:item.title,catalogId:item.id}:{name:item.title,blob,poster},'wallpaper');
     }catch(error){db.close();reject(error);}
    };
   });
@@ -53,7 +56,8 @@
   busy=true;apply.disabled=true;buttons.forEach(b=>b.disabled=true);report('正在保存到此浏览器…');
   try{
    const item=current;
-   const [blob,poster]=await Promise.all([loadFile(item.video,'video/mp4'),loadFile(item.poster,'image/jpeg')]);
+   clock?.save(movie);
+   const [blob,poster]=clock?[]:await Promise.all([loadFile(item.video,'video/mp4'),loadFile(item.poster,'image/jpeg')]);
    await remember(item,blob,poster);location.assign('/');
   }catch(error){
    report(error?.name==='QuotaExceededError'?'浏览器存储空间不足。':error?.message||'未能保存壁纸。');
@@ -65,6 +69,6 @@
  motion.addEventListener('click',()=>{paused=!paused;play();});
  reduce.addEventListener('change',()=>{paused=reduce.matches;play();});
  document.addEventListener('visibilitychange',play);
- window.addEventListener('pagehide',()=>movie.pause());
+ window.addEventListener('pagehide',()=>{clock?.save(movie);movie.pause();});
  select(byId.get('elaina')||list[0]);
 })();

@@ -1,4 +1,5 @@
-(() => {
+(async () => {
+ const clock=await import('/wallpaper-resume.js').catch(()=>null);
   const prefs={glass:['clear','mist','quiet']};
   const types={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',avif:'image/avif',mp4:'video/mp4',webm:'video/webm'};
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -59,6 +60,7 @@
     try { pause.checked=localStorage.getItem('bf.appearance.pause')==='1'; } catch {}
     const initial=main.querySelector('[data-site-wallpaper]')||main.querySelector('.bf-wallpaper:not(.bf-user-wallpaper)');
     const inherited=initial?.querySelector('video[data-src]');
+    if(inherited)clock?.track(inherited,inherited.dataset.src);
     let custom, urls=[], record, busy=false, generation=0, retry=[];
     const lifecycle=new AbortController();
     const report=(message,error=false)=>{status.textContent=message;status.toggleAttribute('data-error',error);};
@@ -87,12 +89,12 @@
     window.addEventListener('pageshow',resumeScene,listen);
     window.addEventListener('focus',resumeScene,listen);
     window.addEventListener('pagehide',()=>{
-      cancelResume();inherited?.pause();custom?.querySelector('video')?.pause();
+      cancelResume();clock?.save(inherited);clock?.save(custom?.querySelector('video'));inherited?.pause();custom?.querySelector('video')?.pause();
     },listen);
     function clearMedia(){
       if(custom){
         const v=custom.querySelector('video');
-        if(v){v.pause();v.removeAttribute('src');v.load();}
+        if(v){clock?.save(v);v.pause();v.removeAttribute('src');v.load();}
         custom.remove();custom=null;
       }
       urls.forEach(url=>URL.revokeObjectURL(url));urls=[];
@@ -101,19 +103,21 @@
     const src=blob=>{const url=URL.createObjectURL(blob);urls.push(url);return url;};
     function show(value){
       clearMedia();record=value;
-      if(value?.blob instanceof Blob){
+      const featured=clock?.featured(value);
+      if(featured||value?.blob instanceof Blob){
         if(initial)initial.hidden=true;
         inherited?.pause();
         custom=document.createElement('div');custom.className='bf-wallpaper bf-user-wallpaper';
         custom.setAttribute('aria-hidden','true');
-        const video=value.blob.type.startsWith('video/');
+        const video=Boolean(featured)||value.blob.type.startsWith('video/');
         const poster=video?value.poster:value.blob;
         const img=new Image();
-        img.alt='';img.src=poster instanceof Blob?src(poster):'/images/docs-hero.webp';
+        img.alt='';img.src=featured?.poster||(poster instanceof Blob?src(poster):'/images/docs-hero.webp');
         custom.append(img);
         if(video){
           const el=document.createElement('video');
-          el.muted=true;el.loop=true;el.playsInline=true;el.preload='none';el.tabIndex=-1;el.dataset.src=src(value.blob);
+          el.muted=true;el.loop=true;el.playsInline=true;el.preload='none';el.tabIndex=-1;el.dataset.src=featured?.video||src(value.blob);
+          clock?.track(el,featured?.video||clock.blobKey(value));
           el.addEventListener('playing',()=>el.dataset.playing='true');
           custom.append(el);
         }

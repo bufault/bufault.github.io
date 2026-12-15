@@ -1,4 +1,5 @@
-(() => {
+(async () => {
+ const clock=await import('/wallpaper-resume.js').catch(()=>null);
   const root=document.documentElement,body=document.body;
   if(!body||document.querySelector('.bf-narrow-masthead')||document.getElementById('bf-inner-appearance'))return;
   const scope=body.classList.contains('bf-writer')?'write':
@@ -36,7 +37,7 @@
     return url.origin===location.origin?url.pathname+url.search:'';
   }
   function release(){
-    if(media){media.pause();media.removeAttribute('src');media.load();}
+    if(media){clock?.save(media);media.pause();media.removeAttribute('src');media.load();}
     scene?.remove();media=scene=null;
     objectURLs.forEach(url=>URL.revokeObjectURL(url));objectURLs=[];
     delete root.dataset.bfInnerScene;
@@ -49,7 +50,7 @@
     if(media.paused)media.play().catch(()=>{});
   }
   function setScene(source){
-    const signature=source.clip instanceof Blob||source.poster instanceof Blob?'':(relative(source.image)||defaults)+'|'+relative(source.video);
+    const signature=source.key||(source.clip instanceof Blob||source.poster instanceof Blob?'':(relative(source.image)||defaults)+'|'+relative(source.video));
     if(signature&&scene?.dataset.source===signature){play();return;}
     release();
     scene=document.createElement('div');scene.className='bf-inner-wall';scene.dataset.source=signature;scene.setAttribute('aria-hidden','true');
@@ -59,15 +60,17 @@
     if(source.video||source.clip instanceof Blob){
       media=document.createElement('video');media.muted=true;media.loop=true;media.playsInline=true;media.preload='none';media.tabIndex=-1;
       media.dataset.src=source.clip instanceof Blob?blobURL(source.clip):relative(source.video);
-      const video=media;
+      const video=media;clock?.track(video,source.key||media.dataset.src);
       video.addEventListener('playing',()=>video.dataset.playing='true');
       scene.append(video);
     }
     body.prepend(scene);root.dataset.bfInnerScene=mode;root.dataset.bfInnerGlass=glass;play();
   }
   function fromRecord(record){
+    const featured=clock?.featured(record);
+    if(featured)return {video:featured.video,image:featured.poster};
     return record?.blob instanceof Blob ? record.blob.type.startsWith('video/')
-      ? {clip:record.blob,poster:record.poster}: {poster:record.blob}:null;
+      ? {clip:record.blob,poster:record.poster,key:clock?.blobKey(record)}: {poster:record.blob}:null;
   }
   async function choose(){
     const id=++seq;
@@ -156,7 +159,7 @@
   });
   document.addEventListener('visibilitychange',play);document.addEventListener('resume',play);
   window.addEventListener('focus',play);window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='follow')choose();else play();});reduce.addEventListener('change',play);
-  window.addEventListener('pagehide',()=>media?.pause());
+  window.addEventListener('pagehide',()=>{clock?.save(media);media?.pause();});
   if(scope==='write'&&window.parent!==window){
     try{
       const watch=new MutationObserver(()=>{if(mode==='follow')choose();});
