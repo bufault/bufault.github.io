@@ -4,7 +4,7 @@
 ;(()=>{
   const isStandalone=pathname=>/^\/(?:docs|write)(?:\/|$)/.test(pathname)
   const patchSwup=swup=>{
-    if(!swup||swup.__bfIgnoreStandalone)return
+    if(!swup||typeof swup.shouldIgnoreVisit!=='function'||swup.__bfIgnoreStandalone)return
     const original=swup.shouldIgnoreVisit.bind(swup)
     swup.shouldIgnoreVisit=(url,context)=>{
       try{

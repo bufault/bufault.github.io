@@ -156,7 +156,7 @@ $('bold').onclick=()=>insert('**','**')
 $('code').onclick=()=>insert('\n~~~'+$('lang').value+'\n','\n~~~\n')
 $('italic').onclick=()=>insert('*','*')
 $('table').onclick=()=>insert('\n| 项目 | 说明 |\n| --- | --- |\n| 内容 | 示例 |\n')
-$('switch').onclick=()=>{preview();$('switch').textContent=$('paper').classList.toggle('preview')?'编辑':'预览'}
+$('switch').onclick=()=>{preview();const reading=$('paper').classList.toggle('preview');$('switch').textContent=reading?'编辑':'预览';enterWriterView(reading?$('paper').querySelector('article'):$('body'));}
 $('picture').onclick=()=>$('pick').click()
 const assetURLs=new Map()
 const assetPattern=/\/images\/notes\/[a-f0-9]{64}\.webp/g
@@ -341,14 +341,15 @@ $('filters').onclick=e=>{
  $('lookup').value='';renderShelf()
 }
 $('manage').onclick=()=>$('files').click()
-$('collapse').onclick=()=>document.body.classList.add('compact')
-$('expand').onclick=()=>{document.body.classList.remove('compact');renderShelf()}
+$('collapse').onclick=()=>{document.body.classList.add('compact');window.bfReveal?.($('editorMain'),{distance:7,duration:360});}
+$('expand').onclick=()=>{document.body.classList.remove('compact');renderShelf();window.bfReveal?.($('shelf'),{distance:-9,duration:360});}
 $('focusMode').onclick=()=>{
  const active=document.body.classList.toggle('focused')
  $('paper').classList.remove('preview');$('switch').textContent='预览'
  $('focusMode').textContent=active?'退出专注':'专注'
  $('focusMode').setAttribute('aria-pressed',String(active))
- $('body').focus()
+ $('body').focus({preventScroll:true})
+ window.bfReveal?.($('editorMain'),{axis:'y',distance:6,duration:380});
 }
 window.addEventListener('storage',e=>{if(e.key?.startsWith(prefix))scheduleShelf()})
 document.addEventListener('keydown',e=>{
@@ -1019,7 +1020,8 @@ function setupArrangeSortables(){
  const chapters=$('arrangeChapters')
  if(arrange.chapters.length){
   arrangeSortables.push(Sortable.create(chapters,{
-   animation:160,
+   animation:window.bfMotionReduced?.()?0:280,
+   easing:'cubic-bezier(.25,.60,.30,1)',
    handle:'.chapter-drag',
    draggable:'.arrange-chapter',
    ghostClass:'arrange-ghost',
@@ -1030,7 +1032,8 @@ function setupArrangeSortables(){
  }
  for(const list of $('arrangeMain').querySelectorAll('.arrange-notes[data-notes-list]')){
   arrangeSortables.push(Sortable.create(list,{
-   animation:160,
+   animation:window.bfMotionReduced?.()?0:280,
+   easing:'cubic-bezier(.25,.60,.30,1)',
    group:'arrange-notes',
    onMove:({to,from,dragged})=>to===from||![...to.children].some(row=>row!==dragged&&row.dataset.file===dragged.dataset.file),
    handle:'.note-drag',
@@ -1074,6 +1077,7 @@ function renderArrange(reuseLists=false){
  else if(!arrangeSortables.length)setupArrangeSortables()
  updateArrangeControls()
 }
+function enterWriterView(pane){window.bfReveal?.(pane)}
 function setMode(next,syncUrl=true){
  const previous=mode
  mode=next
@@ -1091,10 +1095,7 @@ function setMode(next,syncUrl=true){
  if(next==='arrange')renderArrange(true)
  if(previous!==next){
   const pane=$(next==='arrange'?'arrangeMain':'editorMain');
-  if(pane.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-   pane._modeAnimation?.cancel();
-   pane._modeAnimation=pane.animate([{opacity:.82,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:135,easing:'ease-out'});
-  }
+  enterWriterView(pane);
  }
 }
 function toggleArrangement(){
@@ -1268,7 +1269,7 @@ function onArrangeInput(event){
  }
  markArrangeDirty()
 }
-$('modeSwitch').addEventListener('click',toggleArrangement)
+$('modeSwitch').addEventListener('click',()=>{if(window.bfSlide)window.bfSlide(toggleArrangement,mode==='arrange'?-1:1);else toggleArrangement();})
 $('arrangeMain').addEventListener('click',onArrangeClick)
 $('arrangeMain').addEventListener('input',onArrangeInput)
 window.addEventListener('beforeunload',event=>{

@@ -2,8 +2,8 @@
   const root = document.documentElement;
   const $ = (selector, scope = document) => scope.querySelector(selector);
   const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
-  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const smoothBehavior = reduceMotion ? 'auto' : 'smooth';
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const smoothBehavior = () => reduceMotion.matches ? 'instant' : 'smooth';
 
   // 主题：head 里的内联脚本会先设置一次，避免闪烁。
   const themeButton = $('#themeToggle');
@@ -115,7 +115,7 @@
   const searchInput = $('#searchInput');
   const topShortcut=$('#docsBackTop'),feedback=$('#readerFeedback');
   searchInput?.setAttribute('title','Ctrl / ⌘ + K 或 / 搜索笔记');
-  topShortcut.addEventListener('click',()=>window.scrollTo({top:0,behavior:smoothBehavior}));
+  topShortcut.addEventListener('click',()=>window.scrollTo({top:0,behavior:smoothBehavior()}));
   const searchClear = $('#searchClear');
   const shownCount = $('#cnt');
   const totalCount = $('#tot');
@@ -215,7 +215,7 @@
       if (sidebar && activeLink.offsetParent && sidebarRect
           && (linkRect.top < sidebarRect.top + 48 || linkRect.bottom > sidebarRect.bottom - 48)) {
         const top = sidebar.scrollTop + linkRect.top - sidebarRect.top - Math.max(60, sidebar.clientHeight / 3);
-        sidebar.scrollTo({ top, behavior: smoothBehavior });
+        sidebar.scrollTo({ top, behavior: smoothBehavior() });
       }
     }
     updateTocOpen();
@@ -263,7 +263,7 @@
         event.preventDefault();
         const open=outline.hasAttribute('data-open');closeOutline();
         if(open)outlineToggle.focus({preventScroll:true});
-        jumpToHeading(card,item.key,true,smoothBehavior);
+        jumpToHeading(card,item.key,true,smoothBehavior());
       };
       return {...item,link};
     });
@@ -337,7 +337,7 @@
 
   const toTop = () => {
     lockSpy(null);
-    window.scrollTo({ top: 0, behavior: smoothBehavior });
+    window.scrollTo({ top: 0, behavior: smoothBehavior() });
   };
 
   const applyFilters = ({syncLocation=true}={}) => {
@@ -518,14 +518,17 @@
       wrap.className=key+(current===key?' selected':'')
       button.textContent=title;button.title=title
       if(current===key)button.setAttribute('aria-current','page')
-      button.onclick=()=>switchTo(key)
+      button.onclick=()=>{if(key===current)return;const change=()=>switchTo(key);if(window.bfSlide)window.bfSlide(change,key==='home'?-1:1);else change();}
       wrap.append(button)
       if(cardsByNote.has(key)){
         const x=document.createElement('button')
         x.textContent='×';x.setAttribute('aria-label','关闭 '+title)
         x.onclick=()=>{
           opened.delete(key);positions.delete(key)
-          if(key===current)switchTo([...opened.keys()].at(-1)||'home')
+          if(key===current){
+            const close=()=>switchTo([...opened.keys()].at(-1)||'home');
+            if(window.bfSlide)window.bfSlide(close,-1);else close();
+          }
           else drawTabs()
         }
         wrap.append(x)
@@ -537,11 +540,7 @@
     const active=$('.selected',tabs)
     if(active)tabs.scrollLeft=active.offsetLeft-tabs.offsetLeft-30
   }
-  function softEnter(el){
-    if(!el?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-    el._viewAnimation?.cancel();
-    el._viewAnimation=el.animate([{opacity:.82,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:135,easing:'ease-out'});
-  }
+  function softEnter(el){window.bfReveal?.(el)}
   function switchTo(key,push=true,chapter,route=true){
     const previousSec=state.sec,old=current,oldScroll=scrollY;
     if(chapter!==undefined)state.sec=chapterInfo.has(chapter)?chapter:'';
@@ -577,6 +576,7 @@
     if(old!==key){
       if(key==='editor'&&frame)softEnter(frame);
       if(key==='submitted')softEnter($('#publishedPreview'));
+      if(key==='home')softEnter($('.doc'));
     }
     drawTabs()
     const baseURL=new URL(buildUrl(card?'#'+key:''),location.href)
@@ -588,7 +588,7 @@
     }
     window.scrollTo({top:positions.get(key)||0,behavior:'instant'})
   }
-  function jumpInFlow(id,{chapter,push=true,behavior=smoothBehavior,offset=0,section=''}={}){
+  function jumpInFlow(id,{chapter,push=true,behavior=smoothBehavior(),offset=0,section=''}={}){
     if(!cardsByNote.has(id))return;
     if(current!=='home')switchTo('home',false,chapter,false);
     else if(chapter!==undefined&&chapter!==state.sec){
@@ -628,11 +628,14 @@
     if(readingMode==='flow'){
       // The unfiltered overview stays one stream even when opened through the directory.
       jumpInFlow(keyOf(card),{chapter:state.sec?chapter:undefined});
-    }else switchTo(keyOf(card),true,chapter);
+    }else if(window.bfSlide)window.bfSlide(()=>switchTo(keyOf(card),true,chapter));
+    else switchTo(keyOf(card),true,chapter);
   }
   readerModes.addEventListener('click',event=>{
     const next=event.target.closest('button[data-read-mode]')?.dataset.readMode;
     if(!next||next===readingMode)return;
+    const change=()=>{
+    if(next===readingMode)return;
     const route=anchorParts();
     const at=activeCard||findCard(route.id,state.sec);
     const explicit=at&&route.id===keyOf(at)?route.section:'';
@@ -640,10 +643,12 @@
     readingMode=next;
     try{localStorage.setItem('bf.read-mode',next)}catch{}
     if(at){
-      if(next==='flow')jumpInFlow(keyOf(at),{chapter:state.sec,behavior:'instant',push:false,section});
+      if(next==='flow'){jumpInFlow(keyOf(at),{chapter:state.sec,behavior:'instant',push:false,section});softEnter(findCard(keyOf(at),state.sec));}
       else {switchTo(keyOf(at),false,state.sec);if(section)jumpToHeading(at,section,false,'instant');}
-    }
+    }else softEnter($('.doc'));
     drawTabs();
+    };
+    if(window.bfSlide)window.bfSlide(change,next==='tabs'?1:-1);else change();
   });
 
   function openDesk(action='resume',file=''){
@@ -668,7 +673,9 @@
     if(!frame||event.origin!==location.origin||event.source!==frame.contentWindow)return
     const data=event.data
     if(data?.kind==='ready'){ready=true;sendRequest()}
-    if(data?.kind==='read')switchTo(lastRead)
+    if(data?.kind==='read'){
+      if(window.bfSlide)window.bfSlide(()=>switchTo(lastRead),-1);else switchTo(lastRead);
+    }
     if(data?.kind==='submitted'){
       $('#publishedPreview')?.remove()
       const preview=document.createElement('article'),message=document.createElement('p')

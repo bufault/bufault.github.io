@@ -1,0 +1,7 @@
+# 网站首页默认背景。留空就使用现有的站内默认图。
+# 图片放在 source/images/；视频放在 source/media/。路径从 /images/ 或 /media/ 开始。
+# 例如 image: "/images/我的封面.webp"；video: "/media/我的背景.mp4"。
+# 视频可不填。填了视频时，图片是暂停、减少动态效果或视频加载时的封面。
+# 修改后本地构建可预览；需要另行部署才会影响访客。
+image: ""
+video: ""

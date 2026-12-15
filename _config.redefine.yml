@@ -81,7 +81,7 @@ global:
     site_uv: true # site unique visitor
     post_pv: true # post page view
   # Whether to enable single page experience (using swup). See https://swup.js.org/. similar to pjax
-  single_page: true
+  single_page: false
   # Whether to enable Preloader.
   preloader:
     enable: false

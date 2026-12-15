@@ -227,7 +227,6 @@ function sidebarHtml(chapters, tags) {
   ${sectionGroup}
   ${tagGroup}
   <div class="sidebar-foot">
-    <a href="/">← 返回博客</a>
     <a href="/docs/writing.html">写作与编辑说明</a>
   </div>
 </aside>`
@@ -264,6 +263,8 @@ function pageHead(title, description, version) {
 <link rel="icon" href="/images/avatar.jpg">
 ${themeInit}
 <link rel="stylesheet" href="/docs/knowledge.css?v=${version}">
+<link rel="stylesheet" href="/editorial.css?v=${version}">
+<script src="/appearance-boot.js"></script><script defer src="/inner-appearance.js"></script>
 <script defer src="/docs/knowledge.js?v=${version}"></script>
 </head>`
 }
@@ -275,8 +276,11 @@ function indexHtml(notes, chapters, tags, version) {
 ${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的知识整理成一本随时可以翻的笔记。', version)}
 <body class="docs-page">
 <header class="topbar">
+  <div class="docs-identity">
+    <a class="docs-return" href="/" aria-label="返回博客首页" title="返回博客首页"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"></path></svg><span>博客首页</span></a>
+    <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习笔记</span></a>
+  </div>
   <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="打开目录" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
-  <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习笔记</span></a>
   <form class="search" id="searchForm" role="search">
     <span class="search-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg></span>
     <input id="searchInput" type="search" placeholder="搜索标题、标签或正文…" aria-label="搜索学习笔记" autocomplete="off" spellcheck="false">
@@ -351,7 +355,7 @@ function writingHtml(version) {
   return `<!doctype html>
 <html lang="zh-CN" data-theme="light">
 ${pageHead('写作与归档 · 学习手册', '学习手册的写作、发布与编辑说明。', version)}
-<body>
+<body class="docs-guide-page">
 <header class="topbar">
   <a class="brand" href="/docs/"><img src="/images/avatar.jpg" alt=""><span>学习手册</span></a>
   <span class="page-label">写作与归档</span>
@@ -377,7 +381,7 @@ function main() {
   const tags = makeTags(notes)
   const css = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.css'))
   const js = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.js'))
-  const version = crypto.createHash('sha1').update(css).update(js).digest('hex').slice(0, 10)
+  const version = crypto.createHash('sha1').update(css).update(js).update(fs.readFileSync(path.resolve(__dirname, '../source/editorial.css'))).digest('hex').slice(0, 10)
 
   fs.rmSync(OUT_DIR, { recursive: true, force: true })
   fs.mkdirSync(OUT_DIR, { recursive: true })

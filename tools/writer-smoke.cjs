@@ -40,6 +40,7 @@ const mock=async r=>{
  }
  if(f==='/images/docs-hero.webp')return r.fulfill({path:'public/images/docs-hero.webp'})
  if(f==='/images/avatar.jpg')return r.fulfill({path:'public/images/avatar.jpg'})
+ if(f==='/editorial.css')return r.fulfill({path:'public/editorial.css'})
  if(f.startsWith('/docs/'))return r.fulfill({path:root+'/public'+(f.endsWith('/')?f+'index.html':f)})
  if(f.endsWith('app.js'))return r.fulfill({body:js,contentType:'application/javascript'})
  if(f.endsWith('style.css'))return r.fulfill({path:'public/write/style.css'})
