@@ -46,8 +46,8 @@ function run(fn){return async()=>{
  try{await fn()}catch(e){if($('box').open)$('msg').textContent=e.message;else status(e.message)}
  finally{busy=false;$('paper').inert=false;document.querySelector('.meta').inert=false}
 }}
-async function api(project,path='',data){
- const r=await fetch('https://api.github.com/repos/bufault/'+project+path,{method:data?'PUT':'GET',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
+async function api(project,path='',data,method){
+ const r=await fetch('https://api.github.com/repos/bufault/'+project+path,{method:method||(data?'PUT':'GET'),cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},body:data?JSON.stringify(data):undefined})
  if(!r.ok)throw Error(({401:'令牌无效或已过期',403:'没有读写权限或请求过于频繁',404:'未找到仓库或文件，请检查授权',409:'版本已变动，请先备份，再重新打开最新版本',422:'文件已存在或数据无效，请检查版本'})[r.status]||'GitHub 请求失败 '+r.status)
  return r.json()
 }
@@ -115,12 +115,25 @@ $('copy').onclick=run(async()=>{
  $('manual').href=note.sha?'https://github.com/bufault/'+repo+'/edit/main/source/_posts/'+encodeURIComponent(note.file):'https://github.com/bufault/'+repo+'/new/main/source/_posts?filename='+encodeURIComponent(note.file)
  $('manual').textContent=note.sha?'去 GitHub 修改原文 ↗':'去 GitHub 新建文件 ↗'
 })
-function row(text,fn){
- const b=document.createElement('button');b.textContent=text;b.onclick=run(fn);$('list').append(b)
+function row(text,fn,del){
+ const item=document.createElement('div');item.className='item'
+ const open=document.createElement('button');open.type='button';open.textContent=text;open.onclick=run(fn);item.append(open)
+ if(del){const remove=document.createElement('button');remove.type='button';remove.className='remove';remove.textContent='删除';remove.setAttribute('aria-label','删除 '+text);remove.onclick=run(del);item.append(remove)}
+ $('list').append(item)
+}
+function delLocal(n){
+ if(!confirm('删除本机草稿《'+(n.title||'未命名笔记')+'》？只删除这台设备上的副本。'))return
+ localStorage.removeItem(prefix+n.id)
+ if(localStorage.getItem('bf.current')===n.id){localStorage.removeItem('bf.current');show({id:id()})}
+ local();status('已删除本机草稿')
 }
 function local(){
  $('list').replaceChildren();$('msg').textContent=''
- Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>JSON.parse(localStorage.getItem(k))).sort((a,b)=>b.modified-a.modified).forEach(n=>row((n.title||'未命名笔记')+' · '+new Date(n.modified).toLocaleString(),()=>show(n)))
+ Object.keys(localStorage).filter(k=>k.startsWith(prefix))
+  .map(k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}})
+  .filter(n=>n&&n.id)
+  .sort((a,b)=>b.modified-a.modified)
+  .forEach(n=>row((n.title||'未命名笔记')+' · '+new Date(n.modified).toLocaleString(),()=>show(n),()=>delLocal(n)))
 }
 $('files').onclick=run(()=>{if(save()){modal('library','笔记库');local()}})
 $('local').onclick=run(local)
@@ -133,7 +146,24 @@ function parsePost(s,file,sha){
  if(!meta||meta.password||meta.hidden||meta.published===false||[meta.categories].flat().length>1)throw Error('此类文章请在 GitHub 修改')
  return {id:id(),file,sha,meta,title:meta.title,kind:['知识点笔记','错题记录','阶段总结'].includes(kind)?kind:'普通文章',tags:[meta.tags||[]].flat().join('，'),subject:meta.subject,order:String(meta.order??''),body:s.slice(s.indexOf(m[0])+m[0].length).replace(/^\r?\n/,'')}
 }
-for(const cloud of [false,true])$(cloud?'remote':'posts').onclick=run(async()=>{
+async function deleteDraft(f){
+ if(!confirm('删除私有草稿 '+f.name+'？本机草稿副本不受影响。'))return
+ if(!token)return auth()
+ await privateRepo()
+ await api(drafts,'/contents/'+encodeURIComponent(f.name),{message:'Delete private draft',branch:'main',sha:f.sha},'DELETE')
+ if(note.cloudName===f.name){delete note.cloudName;delete note.cloudSha;save()}
+ status('已删除私有草稿 · '+f.name)
+ await loadLibrary(true)
+}
+async function deletePost(f){
+ if(!confirm('从公开博客删除 '+f.name+'？\n这会从公开仓库移除文章并触发网站更新，删除后需要重新发布才能恢复。'))return
+ if(!token)return auth()
+ await api(repo,directory+encodeURIComponent(f.name),{message:'Delete '+f.name,branch:'main',sha:f.sha},'DELETE')
+ if(note.file===f.name){delete note.sha;save()}
+ status('已删除公开文章 · 等待 GitHub 部署')
+ await loadLibrary(false)
+}
+async function loadLibrary(cloud){
  if(!token)return auth()
  $('list').replaceChildren();$('msg').textContent='读取中…'
  if(cloud)await privateRepo()
@@ -141,7 +171,7 @@ for(const cloud of [false,true])$(cloud?'remote':'posts').onclick=run(async()=>{
  const files=await api(project,path+'?ref=main')
  $('msg').textContent=''
  for(const f of files.filter(f=>f.type==='file'&&(cloud?/^draft-[a-z0-9-]+\.json$/.test(f.name):safe(f.name)))){
-  row(f.name,async()=>{
+   row(f.name,async()=>{
    if(cloud)await privateRepo()
    const data=await api(project,path+encodeURIComponent(f.name)+'?ref=main')
    if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
@@ -150,10 +180,11 @@ for(const cloud of [false,true])$(cloud?'remote':'posts').onclick=run(async()=>{
    const n=JSON.parse(raw)
    if(!safe(n.file))throw Error('无效的草稿')
    show({...n,id:id(),cloudName:f.name,cloudSha:data.sha})
-  })
+  },()=>cloud?deleteDraft(f):deletePost(f))
  }
- if(!$('list').children.length)$('msg').textContent='暂无笔记'
-})
+ if(!$('list').children.length)$('msg').textContent=cloud?'暂无私有草稿':'暂无已发布文章'
+}
+for(const cloud of [false,true])$(cloud?'remote':'posts').onclick=run(()=>loadLibrary(cloud))
 $('cloud').onclick=run(async()=>{
  if(!token)return auth()
  if(!note.title.trim())throw Error('先写个标题吧')
