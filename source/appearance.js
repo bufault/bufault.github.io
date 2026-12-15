@@ -21,6 +21,7 @@
     return new Promise((resolve,reject)=>{
       const tx=d.transaction('settings',action==='get'?'readonly':'readwrite');
       const r=tx.objectStore('settings')[action](...(action==='put'?[value,'wallpaper']:['wallpaper']));
+      r.onerror=()=>reject(r.error||new Error('存储失败'));
       tx.oncomplete=()=>resolve(r.result);
       tx.onabort=tx.onerror=()=>reject(tx.error||new Error('存储失败'));
     });
@@ -146,12 +147,10 @@
         try{frame.contentDocument.documentElement.dataset[data]=el.value;}catch{}
       }
     });
-    file.addEventListener('change',async()=>{
-      const selected=file.files?.[0];file.value='';
+    async function saveFile(selected){
       if(!selected||busy)return;
       const type=types[selected.name.split('.').pop()?.toLowerCase()];
       if(!type||selected.size===0){report('请选择支持的图片或视频格式。',true);return;}
-      if(selected.size>40000000){report('文件超过 40 MB，请压缩后再试。',true);return;}
       ++generation;setBusy(true);report('正在读取素材…');
       try{
         const blob=selected.slice(0,selected.size,type);
@@ -159,9 +158,71 @@
         const value={name:selected.name,blob,poster};
         await store('put',value);
         if(dialog.isConnected){show(value);report('已保存：'+value.name);}
-      }catch(e){if(dialog.isConnected)report('没有更换背景。'+(e.message||'请检查文件格式和浏览器存储空间。'),true);}
+      }catch(e){if(dialog.isConnected)report('没有更换背景。'+(e.name==='QuotaExceededError'?'浏览器留给本站的存储空间不足，请换较小的文件。':e.message||'请检查文件格式和浏览器存储空间。'),true);}
       finally{setBusy(false);}
-    });
+    }
+    file.addEventListener('change',()=>{const selected=file.files?.[0];file.value='';void saveFile(selected);},listen);
+
+    const folder=dialog.querySelector('#bf-wallpaper-folder');
+    const groups=dialog.querySelector('#bf-library-groups');
+    const galleryStatus=dialog.querySelector('#bf-library-status');
+    const preview=dialog.querySelector('#bf-library-preview');
+    const previewImage=preview.querySelector('img'),previewVideo=preview.querySelector('video');
+    const previewName=dialog.querySelector('#bf-library-name'),apply=dialog.querySelector('#bf-library-apply');
+    let choice=null,previewURL='',selectedButton=null;
+    const hidePreview=()=>{
+      previewVideo.pause();
+      previewVideo.removeAttribute('src');previewVideo.load();
+      previewImage.removeAttribute('src');
+      previewVideo.hidden=previewImage.hidden=preview.hidden=true;
+      if(previewURL)URL.revokeObjectURL(previewURL);
+      previewURL='';
+      selectedButton?.setAttribute('aria-pressed','false');
+      selectedButton=null;choice=null;
+    };
+    folder.addEventListener('change',()=>{
+      const files=[...folder.files];folder.value='';
+      if(!files.length)return;
+      hidePreview();groups.replaceChildren();
+      const albums=new Map();
+      let count=0;
+      for(const candidate of files){
+        const type=types[candidate.name.split('.').pop()?.toLowerCase()];
+        if(!type||!candidate.size)continue;
+        const parts=candidate.webkitRelativePath.split('/');
+        if(parts.slice(1,-1).includes('封面'))continue;
+        const name=parts.slice(1,-1).join(' / ')||'其他壁纸';
+        if(!albums.has(name))albums.set(name,[]);
+        albums.get(name).push({candidate,type});count++;
+      }
+      const order=['清晨','白天','黄昏','夜晚','昼夜渐变'];
+      const rank=file=>{const rank=order.indexOf(file.name.replace(/\.[^.]+$/,''));return rank<0?order.length:rank;};
+      for(const [name,items] of albums){
+        const field=document.createElement('fieldset'),title=document.createElement('legend');
+        title.textContent=name;field.append(title);
+        items.sort((a,b)=>rank(a.candidate)-rank(b.candidate)||a.candidate.name.localeCompare(b.candidate.name,'zh-CN'));
+        for(const {candidate,type} of items){
+          const button=document.createElement('button');
+          button.type='button';button.textContent=candidate.name.replace(/\.[^.]+$/,'');button.title=candidate.name;
+          button.setAttribute('aria-pressed','false');
+          button.onclick=()=>{
+            if(busy)return;
+            hidePreview();choice=candidate;selectedButton=button;
+            button.setAttribute('aria-pressed','true');preview.hidden=false;
+            previewName.textContent=name+' · '+button.textContent;
+            previewURL=URL.createObjectURL(candidate.type===type?candidate:candidate.slice(0,candidate.size,type));
+            const media=type.startsWith('video/')?previewVideo:previewImage;
+            media.hidden=false;media.src=previewURL;
+          };
+          field.append(button);
+        }
+        groups.append(field);
+      }
+      galleryStatus.textContent=count?'找到 '+count+' 款，点任意一款预览。':'没有找到支持的图片或视频。';
+    },listen);
+    apply.addEventListener('click',()=>{if(choice&&!busy)void saveFile(choice);},listen);
+    dialog.addEventListener('close',hidePreview,listen);
+
     reset.addEventListener('click',async()=>{
       if(busy)return;
       ++generation;setBusy(true);
@@ -173,7 +234,7 @@
     store('get').then(value=>{if(dialog.isConnected&&generation===startGeneration)show(value);}).catch(()=>playback());
     pause.addEventListener('change',()=>{try{localStorage.setItem('bf.appearance.pause',pause.checked?'1':'0');}catch{}playback();});
     reduce.addEventListener('change',resumeScene,listen);
-    dispose=()=>{lifecycle.abort();cancelResume();clearMedia();inherited?.pause();delete dialog.dataset.wired;};
+    dispose=()=>{lifecycle.abort();cancelResume();hidePreview();clearMedia();inherited?.pause();delete dialog.dataset.wired;};
     resumeScene();
   }
   setup();

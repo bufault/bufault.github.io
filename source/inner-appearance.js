@@ -26,6 +26,7 @@
     return db.then(d=>new Promise((resolve,reject)=>{
       const t=d.transaction('settings',action==='get'?'readonly':'readwrite');
       const r=t.objectStore('settings')[action](...(action==='put'?[value,key]:[key]));
+      r.onerror=()=>reject(r.error||Error('保存失败'));
       t.oncomplete=()=>resolve(r.result);t.onabort=t.onerror=()=>reject(t.error||Error('保存失败'));
     }));
   }
@@ -120,7 +121,7 @@
     '<p>设置只保存在这个浏览器。不同栏目可以用不同背景。</p>'+
     '<fieldset><legend>背景模式</legend><label><input type="radio" name="inner-mode" value="follow">跟随首页</label><label><input type="radio" name="inner-mode" value="original">原版</label><label><input type="radio" name="inner-mode" value="custom">自定义</label></fieldset>'+
     '<fieldset><legend>透底</legend><label><input type="radio" name="inner-glass" value="clear">清透</label><label><input type="radio" name="inner-glass" value="mist">柔雾</label><label><input type="radio" name="inner-glass" value="quiet">沉静</label></fieldset>'+
-    '<label for="bf-inner-file">选图片或视频（最多 40 MB）</label><input id="bf-inner-file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.mp4,.webm">'+
+    '<label for="bf-inner-file">选图片或视频</label><input id="bf-inner-file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.mp4,.webm">'+
     '<label class="bf-inner-pause"><input type="checkbox" id="bf-inner-pause">暂停动态背景</label><p role="status" id="bf-inner-status"></p>';
   body.append(dialog);
   const status=dialog.querySelector('#bf-inner-status'),file=dialog.querySelector('#bf-inner-file'),pause=dialog.querySelector('#bf-inner-pause');
@@ -144,13 +145,13 @@
   file.addEventListener('change',async ()=>{
     const item=file.files?.[0];file.value='';if(!item)return;
     const type=format[item.name.split('.').at(-1)?.toLowerCase()];
-    if(!type||!item.size||item.size>40000000){report('请选择支持的图片或视频，小于 40 MB。');return;}
+    if(!type||!item.size){report('请选择支持的图片或视频格式。');return;}
     file.disabled=true;report('正在读取背景…');
     try{
       const blob=item.slice(0,item.size,type),poster=await mediaPoster(blob);
       await access('put','wallpaper:'+scope,{blob,poster,name:item.name});
       mode='custom';set(pref+'mode',mode);sync();await choose();report('已保存：'+item.name);
-    }catch(e){report('没有更换背景。'+(e.message||'浏览器不能存储此文件。'));}
+    }catch(e){report('没有更换背景。'+(e.name==='QuotaExceededError'?'浏览器留给本站的存储空间不足，请换较小的文件。':e.message||'浏览器不能存储此文件。'));}
     finally{file.disabled=false;}
   });
   document.addEventListener('visibilitychange',play);document.addEventListener('resume',play);

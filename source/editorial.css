@@ -1187,3 +1187,16 @@ html[data-bf-inner-scene] body:has(#swup){background-color:transparent}
 @media(prefers-reduced-motion:reduce){
  #swup .navbar-container :is(.navbar-drawer,.window-mask){transition:none!important}
 }
+
+#bf-personal-library{margin-top:.8rem;padding-top:.55rem;border-top:1px solid var(--bf-glass-seam);font-size:.84rem}
+#bf-personal-library summary{cursor:pointer;font-weight:650}
+#bf-personal-library label{display:block;font-size:.82rem;font-weight:650;margin-top:.55rem}
+#bf-wallpaper-folder{inline-size:100%;margin:.25rem 0;font:inherit;color:inherit}
+#bf-wallpaper-folder::file-selector-button{color:inherit;border:1px solid #d7e8fb38;border-radius:7px;background:var(--bf-settings-wash);padding:5px 8px}
+#bf-library-status{font-size:.82rem;margin:.45rem 0}
+#bf-library-groups{max-block-size:13rem;overflow:auto;overscroll-behavior:contain}
+#bf-library-groups button[aria-pressed="true"]{box-shadow:inset 0 -2px var(--bf-glass-focus);background:var(--bf-control-hover)}
+#bf-library-preview{margin:.65rem 0}
+#bf-library-preview :is(img,video){width:100%;max-block-size:158px;object-fit:contain;border-radius:7px;background:#07111b;margin-bottom:.5rem}
+#bf-library-preview :is(img,video)[hidden]{display:none}
+#bf-library-name{font-weight:650;overflow-wrap:anywhere}

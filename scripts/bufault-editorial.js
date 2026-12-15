@@ -75,8 +75,23 @@ const masthead = `<section class="bf-masthead bf-narrow-masthead" aria-labelledb
           <label for="bf-wallpaper-file">更换背景</label>
           <input id="bf-wallpaper-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.avif,.mp4,.webm">
           <button id="bf-wallpaper-reset" type="button" disabled>恢复默认背景</button>
-          <p class="bf-appearance-note">支持 JPG、PNG、WebP、AVIF、MP4、WebM，最大 40 MB。</p>
+          <p class="bf-appearance-note">支持 JPG、PNG、WebP、AVIF、MP4、WebM。文件仅保存到当前浏览器，可用容量由浏览器决定。</p>
         </div>
+
+          <details id="bf-personal-library">
+            <summary>本机壁纸库</summary>
+            <p class="bf-appearance-note">选择壁纸文件夹，按系列预览和切换。只保存你应用的那一款，文件不会上传。</p>
+            <label for="bf-wallpaper-folder">选择壁纸文件夹</label>
+            <input id="bf-wallpaper-folder" type="file" webkitdirectory multiple>
+            <p id="bf-library-status" role="status"></p>
+            <div id="bf-library-groups"></div>
+            <section id="bf-library-preview" aria-label="壁纸预览" hidden>
+              <p id="bf-library-name"></p>
+              <img alt="待应用的壁纸" hidden>
+              <video controls muted playsinline loop preload="metadata" hidden aria-label="动态壁纸预览"></video>
+              <button id="bf-library-apply" type="button">用作首页背景</button>
+            </section>
+          </details>
         <label class="bf-motion-control"><input id="bf-pause-motion" type="checkbox">暂停动态背景</label>
         <p id="bf-appearance-status" role="status" aria-live="polite"></p>
       </dialog>
