@@ -32,14 +32,14 @@ function save(){
  try{localStorage.setItem(prefix+note.id,JSON.stringify(note));localStorage.setItem('bf.current',note.id);status('已存本机 · '+note.body.length+' 字符');return true}
  catch{status('本机存储已满或不可用，请复制备份');return false}
 }
-function show(n){
+function show(n,options={}){
  note=n||{id:id()}
  note.file ||= 'note-'+note.id+'.md'
  if(!safe(note.file))throw Error('文件名无效')
  for(const f of fields)$(f).value=note[f]||''
- if($('kind').selectedIndex<0)$('kind').selectedIndex=0
+ if($('kind').selectedIndex<0)$('kind').value='普通文章'
  $('paper').classList.remove('preview');$('switch').textContent='预览'
- preview();save();$('box').close()
+ preview();if(options.persist!==false)save();$('box').close()
 }
 function modal(section,name){
  for(const s of ['settings','library','fallback'])$(s).hidden=s!==section
@@ -177,7 +177,7 @@ async function openPublished(file){
  status('正在读取已发布文章…')
  const data=await api(repo,directory+encodeURIComponent(file)+'?ref=main')
  if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
- show(parsePost(decode(data.content),file,data.sha))
+ show(parsePost(decode(data.content),file,data.sha),{persist:false})
  status('正在编辑已发布文章')
 }
 async function openPendingEdit(){
@@ -217,7 +217,7 @@ async function loadLibrary(cloud){
    const data=await api(project,path+encodeURIComponent(f.name)+'?ref=main')
    if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
    const raw=decode(data.content)
-   if(!cloud)return show(parsePost(raw,f.name,data.sha))
+   if(!cloud)return show(parsePost(raw,f.name,data.sha),{persist:false})
    const n=JSON.parse(raw)
    if(!safe(n.file))throw Error('无效的草稿')
    show({...n,id:id(),cloudName:f.name,cloudSha:data.sha})

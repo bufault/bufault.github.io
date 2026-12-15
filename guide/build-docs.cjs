@@ -290,9 +290,12 @@ ${pageHead('学习手册 · bufault', 'bufault 的学习手册，把学过的知
   ${sidebarHtml(chapters, tags)}
   <main class="content">
     <div class="doc">
-      <div class="doc-head" id="docTop">
-        <h1>学习手册</h1>
-        <p class="lead">把学过的知识，整理成一本随时可以翻的笔记。</p>
+      <section class="doc-hero" id="docTop" aria-labelledby="docTitle">
+        <div class="doc-hero-label">BUFAULT　/　学习手册</div>
+        <h1 id="docTitle">笔记总览</h1>
+        <span class="doc-hero-sub">慢慢来，比较快。</span>
+      </section>
+      <div class="doc-meta">
         <div class="stat" aria-live="polite">当前显示 <b id="cnt">${total}</b> 条，共 <span id="tot">${total}</span> 条</div>
         <div class="doc-links">
           <a href="/write/" target="_blank" rel="noopener">＋ 写一篇学习笔记</a>

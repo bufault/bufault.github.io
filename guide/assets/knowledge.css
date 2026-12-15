@@ -216,9 +216,22 @@ body.menu-open { overflow: hidden; }
 
 .content { min-width: 0; padding: 28px clamp(18px, 4vw, 48px) 80px; }
 .doc { max-width: 920px; margin: 0 auto; }
-.doc-head { margin-bottom: 28px; }
-.doc-head h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.25; letter-spacing: 0.01em; }
-.doc-head .lead { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.doc-hero {
+  margin: 0 0 18px;
+  padding: clamp(22px, 4vw, 42px);
+  color: #fff;
+  border-radius: 18px;
+  background-color: #101d37;
+  background-image: linear-gradient(90deg, rgba(16, 29, 55, 0.93), rgba(16, 29, 55, 0) 85%), url("/images/docs-hero.webp");
+  background-position: center, 60% 32%;
+  background-size: cover;
+  background-repeat: no-repeat;
+  overflow: hidden;
+}
+.doc-hero-label { font-size: 12px; letter-spacing: 0.13em; color: #ffdfb3; }
+.doc-hero h1 { margin: 20px 0 8px; color: #fff; font-size: clamp(30px, 3.6vw, 40px); line-height: 1.2; letter-spacing: 0.01em; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.25); }
+.doc-hero-sub { display: block; color: rgba(255, 255, 255, 0.84); font-size: 15px; }
+.doc-meta { margin: 0 0 28px; }
 .stat { margin-bottom: 14px; color: var(--muted); font-size: 12px; }
 .stat b { color: var(--brand); }
 .doc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; color: var(--muted); font-size: 13px; }
@@ -329,7 +342,8 @@ body.menu-open { overflow: hidden; }
   .sidebar-head .icon-btn { color: var(--muted); }
   .sidebar-head .icon-btn:hover { background: var(--panel-2); color: var(--ink); }
   .content { padding: 22px 16px 64px; }
-  .doc-head h1 { font-size: 25px; }
+  .doc-hero { padding: 22px 18px; border-radius: 14px; }
+  .doc-hero h1 { font-size: 28px; }
   .chapter-title h2 { font-size: 18px; }
   .card { padding: 18px 16px; scroll-margin-top: 118px; }
   .card h3 { font-size: 17px; }
