@@ -62,3 +62,15 @@
  .post-page-container .article-content.markdown-body h2{font-size:1.32em}
  .post-page-container .code-container figure.highlight :is(pre,.line){font-size:13px}
 }
+
+/* A reading page has a quieter header and a consistent text measure. */
+.post-page-container .article-content-container{max-width:54rem;margin-inline:auto}
+.post-page-container .article-index-link{display:inline-flex;color:var(--default-text-color);opacity:.74;font-size:.88rem;margin:1rem 0 .3rem;gap:.35rem}
+.post-page-container .article-index-link:is(:hover,:focus-visible){opacity:1;color:var(--ink-accent)}
+.post-page-container .article-title{border-bottom:1px solid var(--rule);margin-bottom:1rem;padding-bottom:.55rem}
+.post-page-container .article-title>img{height:clamp(106px,16vw,195px);border-radius:10px;object-position:center 42%}
+.post-page-container .article-title>div:has(.article-title-cover){position:static}
+.post-page-container .article-title :is(h1,.article-title-cover){display:block;width:100%;text-align:start;margin:1.1rem 0 .7rem;padding:0;background:none;border:0;box-shadow:none;backdrop-filter:none;color:var(--default-text-color);font-family:Georgia,'Songti SC','STSong','Noto Serif CJK SC',SimSun,serif;font-size:clamp(1.9rem,4.7vw,3.9rem);font-weight:700;line-height:1.14;overflow-wrap:anywhere;text-wrap:balance}
+.post-page-container .article-header{max-width:49rem;margin:0 auto 1.25rem;padding-block:.25rem .3rem}
+.post-page-container .post-toc-wrap{scrollbar-width:thin}
+@media(max-width:640px){.post-page-container .article-title{padding-inline:15px}.post-page-container .article-index-link{margin-inline:15px}.post-page-container .article-title>img{height:108px}}

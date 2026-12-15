@@ -155,16 +155,19 @@ const badgeClass = type => ({
 
 function makeChapters(notes, outline) {
   const byFile = new Map(notes.map(note => [note.file, note]))
-  const usedFiles = new Set()
+  const firstRefs = new Set()
   const chapters = []
   for (const item of outline) {
     const chapterNotes = []
+    const usedFiles = new Set()
     for (const file of item.notes) {
       if (usedFiles.has(file)) continue
       const note = byFile.get(file)
       if (!note) continue
       usedFiles.add(file)
-      chapterNotes.push({ ...note, search: `${item.title} ${note.search}`.toLowerCase() })
+      const entryId = firstRefs.has(file) ? `${note.id}--${item.id}` : note.id
+      firstRefs.add(file)
+      chapterNotes.push({ ...note, entryId, search: `${item.title} ${note.search}`.toLowerCase() })
     }
     if (!chapterNotes.length) continue
     chapters.push({ id: item.id, title: item.title, notes: chapterNotes })
@@ -197,14 +200,14 @@ function sidebarHtml(chapters, tags) {
     ? `<div class="side-group">
       <div class="gt">章节 <small>点击筛选</small></div>
       <div class="sec-list" id="sectionFilters">
-        <button class="sec-all" id="allSections" type="button" aria-pressed="true"><span>全部章节</span><i id="allCount">${chapters.reduce((sum, chapter) => sum + chapter.notes.length, 0)}</i></button>
+        <button class="sec-all" id="allSections" type="button" aria-pressed="true"><span>全部章节</span><i id="allCount">${new Set(chapters.flatMap(chapter => chapter.notes.map(note => note.id))).size}</i></button>
         ${chapters.map(chapter => `<div class="toc-chapter" data-sec="${escapeHtml(chapter.id)}">
           <div class="toc-row">
             <button class="toc-chapter-btn" type="button" data-sec="${escapeHtml(chapter.id)}" aria-pressed="false"><span class="sn">${chapter.no}.</span><span class="st">${escapeHtml(chapter.title)}</span><i class="cnt">${chapter.notes.length}</i></button>
             <button class="fold-btn" type="button" data-fold="${escapeHtml(chapter.id)}" aria-label="展开 ${escapeHtml(chapter.title)}" aria-expanded="false" aria-controls="sub-${escapeHtml(chapter.id)}"><span class="fold">▸</span></button>
           </div>
           <div class="toc-sub" id="sub-${escapeHtml(chapter.id)}" data-sub="${escapeHtml(chapter.id)}" hidden>
-            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.id}" href="?sec=${encodeURIComponent(chapter.id)}#${note.id}"><span class="in">${note.no}</span><span>${escapeHtml(note.title)}</span></a>`).join('\n            ')}
+            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.entryId}" href="?sec=${encodeURIComponent(chapter.id)}#${note.id}"><span class="in">${note.no}</span><span>${escapeHtml(note.title)}</span></a>`).join('\n            ')}
           </div>
         </div>`).join('\n        ')}
       </div>
@@ -233,7 +236,7 @@ function sidebarHtml(chapters, tags) {
 function cardsHtml(chapters) {
   return chapters.map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
     <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
-    ${chapter.notes.map(note => `<article class="card" data-file="${escapeHtml(note.file)}" id="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
+    ${chapter.notes.map(note => `<article class="card" data-file="${escapeHtml(note.file)}" id="${note.entryId}" data-note="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
       <header class="card-head">
         <span class="card-no">${note.no}</span>
         <h3>${escapeHtml(note.title)}</h3>
@@ -287,16 +290,27 @@ ${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的
   </div>
 </header>
 <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<button id="docsBackTop" type="button" aria-label="回到顶部" title="回到顶部" hidden>↑</button>
+<p id="readerFeedback" class="reader-sr-only" role="status"></p>
 <div class="layout">
   ${sidebarHtml(chapters, tags)}
   <main class="content">
-    <nav id="workspaceTabs" aria-label="已打开的笔记"></nav>
+    <div id="readerToolbar">
+      <nav id="workspaceTabs" aria-label="工作台标签"></nav>
+      <div id="readerModes" role="group" aria-label="笔记阅读方式">
+        <button type="button" data-read-mode="flow" aria-pressed="true">连续阅读</button>
+        <button type="button" data-read-mode="tabs" aria-pressed="false">单篇标签</button>
+      </div>
+      <button id="noteOutlineToggle" type="button" aria-controls="noteOutline" aria-expanded="false" hidden>大纲</button>
+    </div>
     <section id="desk" hidden></section>
+    <div class="reader-columns">
     <div class="doc">
       <section class="doc-hero" id="docTop" aria-labelledby="docTitle">
         <div class="doc-hero-label">BUFAULT　/　学习手册</div>
         <h1 id="docTitle">笔记总览</h1>
         <span class="doc-hero-sub">慢慢来，比较快。</span>
+        <button type="button" class="resume-reading reader-start" id="readerStart" hidden>从第一篇开始</button>
       </section>
       <div class="doc-meta">
         <div class="stat" aria-live="polite">当前显示 <b id="cnt">${total}</b> 条，共 <span id="tot">${total}</span> 条</div>
@@ -317,6 +331,13 @@ ${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的
         <span>bufault 的学习手册</span>
         <span>编辑后等待 GitHub Pages 更新，约 1 分钟。</span>
       </footer>
+    </div>
+    <aside id="noteOutline" aria-label="当前笔记大纲" hidden>
+      <div class="note-outline-label">本篇大纲</div>
+      <p id="noteOutlineTitle"></p>
+      <progress id="noteProgress" max="100" value="0" aria-label="当前笔记浏览进度"></progress>
+      <nav id="noteOutlineList" aria-label="本篇小节"></nav>
+    </aside>
     </div>
   </main>
 </div>
@@ -352,7 +373,7 @@ function main() {
   const eligibleNotes = readNotes()
   const outline = readOutline()
   const chapters = makeChapters(eligibleNotes, outline)
-  const notes = chapters.flatMap(chapter => chapter.notes)
+  const notes = [...new Map(chapters.flatMap(chapter => chapter.notes.map(note => [note.id, note]))).values()]
   const tags = makeTags(notes)
   const css = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.css'))
   const js = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.js'))

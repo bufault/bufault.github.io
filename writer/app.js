@@ -205,9 +205,9 @@ $('close').onclick=()=>$('box').close()
 $('box').onclose=()=>{$('pat').value=''}
 $('auth').onclick=auth
 $('logout').onclick=()=>{
- if(mode==='arrange'&&arrange.dirty&&!confirm('目录编排还有未保存的修改，断开连接会丢掉这些修改。继续？'))return
+ if(arrange.dirty&&!confirm('目录编排还有未保存的修改，断开连接会丢掉这些修改。继续？'))return
  token='';storeToken('');$('auth').textContent='连接 GitHub';$('box').close();status('已断开并清除本机令牌')
- if(mode==='arrange'){
+ {
   arrange.requestId++
   arrange.loading=false
   arrange.loaded=false
@@ -677,35 +677,38 @@ $('publish').onclick=run(async()=>{
  if(!note.title?.trim()||!note.body?.trim()||!safe(note.file))throw Error('请检查标题、正文和文件名')
  status('正在核对文章和目录版本…')
  const base=await api(repo,'/commits/main')
- const outline=await readArrangeOutline()
+ const outline=await readArrangeOutline(base.sha)
  let published
  try{published=await api(repo,directory+encodeURIComponent(note.file)+'?ref='+base.sha)}
  catch(e){if(e.status!==404)throw e}
  if(published?.sha!==note.sha)throw Error('线上文章已变化。已保留本机内容，请在笔记库打开已发布版本核对')
- const initial=outline.chapters.find(c=>c.notes.includes(note.file))
- publication={base,outline,initial,owner:note,signature:signature()}
+ publication={base,outline,owner:note,signature:signature()}
  const ordinary=note.kind==='普通文章'
- $('chapter').replaceChildren(...outline.chapters.map(c=>new Option(c.title,c.id)),new Option('＋ 新建章节',''))
- $('chapter').value=initial?.id||''
- $('chapter').onchange=()=>{$('chapterTitle').hidden=ordinary||!!$('chapter').value}
+ const choices=$('publishChapters')
+ choices.replaceChildren(...outline.chapters.map(c=>{
+  const choice=document.createElement('label'),checkbox=document.createElement('input')
+  checkbox.type='checkbox';checkbox.value=c.id;checkbox.checked=c.notes.includes(note.file)
+  choice.append(checkbox,document.createTextNode(' '+c.title));return choice
+ }))
  $('chapter').hidden=ordinary
  $('chapterTitle').value=outline.chapters.length?'':'待整理'
- $('chapter').onchange()
- $('summary').textContent='《'+note.title+'》及正文图片将公开到'+(ordinary?'博客，不收录到手册。':'博客和学习手册。请选择章节。')
+ $('summary').textContent='《'+note.title+'》及正文图片将公开到'+(ordinary?'博客，不收录到手册。':'博客和学习手册。可勾选多个已有章节，也可新建一章。')
  modal('release','确认公开发布')
 })
 $('confirmPublish').onclick=run(async()=>{
- const {base,outline,initial,owner,signature:original}=publication
+ const {base,outline,owner,signature:original}=publication
  if(owner!==note||original!==signature())throw Error('内容有变化，请重新打开发布窗口')
  const chapters=structuredClone(outline.chapters)
- let target
+ const targets=new Set()
  if(note.kind!=='普通文章'){
-  target=chapters.find(c=>c.id===$('chapter').value)
-  if(!target){
-   const title=$('chapterTitle').value.trim()
-   if(!title)throw Error('请输入章节名称')
-   target={title,id:freshArrangeId(),notes:[]};chapters.push(target)
+  for(const input of $('publishChapters').querySelectorAll('input:checked'))targets.add(input.value)
+  const title=$('chapterTitle').value.trim()
+  if(title){
+   let existing=chapters.find(c=>c.title===title)
+   if(!existing){existing={title,id:freshArrangeId(chapters),notes:[]};chapters.push(existing)}
+   targets.add(existing.id)
   }
+  if(!targets.size)throw Error('至少勾选一个章节，或输入新章节名称')
  }
  const raw=front(),parsed=parsePost(raw,note.file,'')
  if(encode(raw).length>1300000)throw Error('文章过大，请将旧的内嵌图片重新插入')
@@ -713,11 +716,15 @@ $('confirmPublish').onclick=run(async()=>{
  const path='source/_posts/'+note.file
  const {sha}=await api(repo,'/git/blobs',{content:encode(raw),encoding:'base64'},'POST')
  const tree=[{path,sha,mode:'100644',type:'blob'}]
- if(target?.id!==initial?.id){
-  for(const c of chapters)c.notes=c.notes.filter(f=>f!==note.file)
-  if(target)target.notes.push(note.file)
-  tree.push(entry('source/_data/docs-outline.yml',dump({chapters},{lineWidth:-1,noRefs:true})))
+ let outlineChanged=false
+ for(const c of chapters){
+  const has=c.notes.includes(note.file),wants=targets.has(c.id)
+  if(has===wants)continue
+  if(wants)c.notes.push(note.file)
+  else c.notes=c.notes.filter(f=>f!==note.file)
+  outlineChanged=true
  }
+ if(outlineChanged)tree.push(entry('source/_data/docs-outline.yml',dump({chapters},{lineWidth:-1,noRefs:true})))
  $('msg').textContent='正在提交文章、图片和目录…'
  for(const url of assets()){
   const data=await resolveAsset(url)
@@ -731,6 +738,7 @@ $('confirmPublish').onclick=run(async()=>{
  const commit=await api(repo,'/git/commits',{message:'Publish '+note.file,tree:result.sha,parents:[base.sha]},'POST')
  await api(repo,'/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
  note.sha=sha;note.meta=parsed.meta;note.pending=true
+ if(!arrange.dirty&&arrange.loaded){arrange.loaded=false;arrangeListsReady=false}
  $('box').close()
  if(save(true)){status('已提交 · 等待 GitHub 部署');preview();notifyDesk('submitted')}
  queueBackup()
@@ -738,9 +746,9 @@ $('confirmPublish').onclick=run(async()=>{
 function arrangeSafeId(value){
  return typeof value==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(value)
 }
-function freshArrangeId(){
+function freshArrangeId(chapters=arrange.chapters){
  let value
- do{value='ch-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}while(arrange.chapters.some(chapter=>chapter.id===value))
+ do{value='ch-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}while(chapters.some(chapter=>chapter.id===value))
  return value
 }
 function currentArrangeJson(){
@@ -847,7 +855,7 @@ function normalizeArrangeOutline(raw){
  let data
  try{data=load(raw,{schema:JSON_SCHEMA})||{}}catch(error){throw Error('目录清单格式有误：'+error.message)}
  const entries=Array.isArray(data.chapters)?data.chapters:[]
- const usedIds=new Set(),usedFiles=new Set(),chapters=[]
+ const usedIds=new Set(),chapters=[]
  for(const entry of entries){
   const object=entry&&typeof entry==='object'?entry:{title:entry}
   const title=String(object.title||object.name||'未命名章节').trim()||'未命名章节'
@@ -856,7 +864,7 @@ function normalizeArrangeOutline(raw){
    do{chapterId='ch-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}while(usedIds.has(chapterId))
   }
   usedIds.add(chapterId)
-  const notes=[]
+  const notes=[],usedFiles=new Set()
   for(const ref of Array.isArray(object.notes)?object.notes:[]){
    if(typeof ref!=='string'||!ref.trim())continue
    const file=ref.trim().replaceAll('\\','/')
@@ -868,9 +876,9 @@ function normalizeArrangeOutline(raw){
  }
  return chapters
 }
-async function readArrangeOutline(){
+async function readArrangeOutline(ref='main'){
  try{
-  const data=await api(repo,outlinePath+'?ref=main')
+  const data=await api(repo,outlinePath+'?ref='+encodeURIComponent(ref))
   if(!data.content&&data.size)throw Error('无法读取目录，已停止更新')
   return {chapters:normalizeArrangeOutline(data.content?decode(data.content):''),sha:data.sha||''}
  }catch(error){
@@ -951,27 +959,22 @@ function addArrangeChapter(){
  markArrangeDirty()
  renderArrange()
 }
-function arrangeOptions(chapterId,current){
- return arrange.chapters.map(chapter=>`<option value="${esc(chapter.id)}"${current&&chapter.id===chapterId?' selected':''}>${esc((chapter.title||'').trim()||'未命名章节')}</option>`).join('')
-}
 function noteRowHtml(file,chapterId,index,total,candidate){
  const meta=arrange.notesByFile.get(file)
  if(!meta){
   return `<article class="arrange-note invalid" data-file="${esc(file)}"><div class="arrange-note-main"><strong>清单里有一篇无效笔记</strong><small>${esc(file)} · 文件不存在或分类不符合</small></div><div class="arrange-note-actions"><button type="button" data-action="note-remove">移除</button></div></article>`
  }
- const options=candidate
-  ?`<option value="">移动到章节…</option>${arrangeOptions('',false)}`
-  :`<option value="">未编排</option>${arrangeOptions(chapterId,true)}`
- const disabled=candidate&&!arrange.chapters.length?' disabled':''
- const move=`<select data-role="move" aria-label="移动 ${esc(meta.title)}"${disabled}>${options}</select>`
+ const place=`<button type="button" data-action="note-place" aria-label="安排 ${esc(meta.title)} 的位置">放到…</button>`
  const arrows=candidate?'':`<button type="button" data-action="note-up" title="上移" aria-label="上移 ${esc(meta.title)}"${index===0?' disabled':''}>↑</button><button type="button" data-action="note-down" title="下移" aria-label="下移 ${esc(meta.title)}"${index===total-1?' disabled':''}>↓</button>`
- return `<article class="arrange-note" data-file="${esc(file)}"><span class="note-drag" aria-hidden="true">⋮⋮</span><div class="arrange-note-main"><strong>${esc(meta.title)}</strong><small><span class="arrange-kind">${esc(meta.type)}</span>${esc(file)}</small></div><div class="arrange-note-actions">${move}${arrows}</div></article>`
+ return `<article class="arrange-note" data-file="${esc(file)}"><span class="note-drag" aria-hidden="true">⋮⋮</span><div class="arrange-note-main"><strong>${esc(meta.title)}</strong><small><span class="arrange-kind">${esc(meta.type)}</span>${esc(file)}</small></div><div class="arrange-note-actions">${place}${arrows}</div></article>`
 }
 function chapterRowHtml(chapter,index,total){
  const rows=chapter.notes.map((file,noteIndex)=>noteRowHtml(file,chapter.id,noteIndex,chapter.notes.length,false)).join('')
  return `<section class="arrange-chapter" data-chapter-id="${esc(chapter.id)}"><div class="arrange-chapter-head"><span class="chapter-drag" aria-hidden="true">⋮⋮</span><input class="arrange-title" data-chapter-id="${esc(chapter.id)}" value="${esc(chapter.title)}" aria-label="章节标题" placeholder="章节标题"><span class="arrange-count">${chapter.notes.length} 篇</span><div class="arrange-chapter-actions"><button type="button" data-action="chapter-up" title="上移章节" aria-label="上移章节"${index===0?' disabled':''}>↑</button><button type="button" data-action="chapter-down" title="下移章节" aria-label="下移章节"${index===total-1?' disabled':''}>↓</button><button type="button" data-action="chapter-delete">删除</button></div></div><div class="arrange-notes" data-notes-list="chapter" data-chapter-id="${esc(chapter.id)}">${rows}</div>${chapter.notes.length?'':'<p class="arrange-empty small">还没有笔记，把候选区的笔记拖到这里。</p>'}</section>`
 }
+let arrangeListsReady=false;
 function renderArrangeLists(){
+ arrangeListsReady=true;
  destroyArrangeSortables()
  $('arrangeChapters').innerHTML=arrange.chapters.length
   ?arrange.chapters.map((chapter,index)=>chapterRowHtml(chapter,index,arrange.chapters.length)).join('')
@@ -982,7 +985,7 @@ function renderArrangeLists(){
  $('arrangeCandidates').innerHTML=candidates.map(note=>noteRowHtml(note.file,'',0,0,true)).join('')
  $('arrangeCandidatesEmpty').hidden=candidates.length>0
  $('arrangeCandidateCount').textContent=candidates.length+' 篇'
- setupArrangeSortables()
+ filterArrangeRows()
  if(arrange.focusChapterId){
   const input=$('arrangeChapters').querySelector(`.arrange-title[data-chapter-id="${arrange.focusChapterId}"]`)
   if(input){input.focus();if(input.select)input.select()}
@@ -992,7 +995,7 @@ function renderArrangeLists(){
 function queueArrangeSync(){
  clearTimeout(arrangeSyncTimer)
  arrangeSyncTimer=setTimeout(()=>{
-  if(mode!=='arrange'||!arrange.loaded||arrange.loading||arrange.saving)return
+  if(!arrange.loaded||arrange.loading||arrange.saving)return
   const elements=[...$('arrangeChapters').children].filter(element=>element.matches('.arrange-chapter'))
   if(!elements.length)return
   const old=new Map(arrange.chapters.map(chapter=>[chapter.id,chapter]))
@@ -1012,7 +1015,7 @@ function queueArrangeSync(){
 }
 function setupArrangeSortables(){
  destroyArrangeSortables()
- if(!arrange.loaded||!token)return
+ if(!arrange.loaded||!token||$('arrangeFind').value.trim())return
  const chapters=$('arrangeChapters')
  if(arrange.chapters.length){
   arrangeSortables.push(Sortable.create(chapters,{
@@ -1029,6 +1032,7 @@ function setupArrangeSortables(){
   arrangeSortables.push(Sortable.create(list,{
    animation:160,
    group:'arrange-notes',
+   onMove:({to,from,dragged})=>to===from||![...to.children].some(row=>row!==dragged&&row.dataset.file===dragged.dataset.file),
    handle:'.note-drag',
    draggable:'.arrange-note:not(.invalid)',
    ghostClass:'arrange-ghost',
@@ -1038,7 +1042,7 @@ function setupArrangeSortables(){
   }))
  }
 }
-function renderArrange(){
+function renderArrange(reuseLists=false){
  if(!token){
   destroyArrangeSortables()
   showArrangeNotice('连接 GitHub 后才能读取和保存学习手册目录。','connect','连接 GitHub')
@@ -1066,10 +1070,12 @@ function renderArrange(){
  $('arrangeNotice').hidden=true
  $('arrangeNotice').replaceChildren()
  $('arrangeWorkspace').hidden=false
- renderArrangeLists()
+ if(!reuseLists||!arrangeListsReady)renderArrangeLists()
+ else if(!arrangeSortables.length)setupArrangeSortables()
  updateArrangeControls()
 }
 function setMode(next,syncUrl=true){
+ const previous=mode
  mode=next
  document.body.classList.toggle('arranging',next==='arrange')
  $('editorMain').hidden=next==='arrange'
@@ -1082,29 +1088,19 @@ function setMode(next,syncUrl=true){
   const search=params.toString()
   history.replaceState(null,'',location.pathname+(search?'?'+search:'')+location.hash)
  }
- if(next==='arrange')renderArrange()
- else destroyArrangeSortables()
+ if(next==='arrange')renderArrange(true)
+ if(previous!==next){
+  const pane=$(next==='arrange'?'arrangeMain':'editorMain');
+  if(pane.animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   pane._modeAnimation?.cancel();
+   pane._modeAnimation=pane.animate([{opacity:.82,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:135,easing:'ease-out'});
+  }
+ }
 }
 function toggleArrangement(){
- if(mode==='arrange'){
-  if(arrange.saving)return
-  if(arrange.dirty&&!confirm('目录编排还有未保存的修改，返回写作会丢掉这些修改。继续？'))return
-  arrange.requestId++
-  arrange.loading=false
-  destroyArrangeSortables()
-  arrange.loaded=false
-  arrange.chapters=[]
-  arrange.eligible=[]
-  arrange.notesByFile=new Map()
-  arrange.history=[]
-  arrange.error=''
-  arrange.status=''
-  arrange.dirty=false
-  setMode('write')
-  return
- }
+ if(mode==='arrange'){setMode('write');return}
  setMode('arrange')
- loadArrange()
+ if(!arrange.loaded&&!arrange.loading&&!arrange.error)loadArrange()
 }
 function onArrangeClick(event){
  const button=event.target.closest?.('button[data-action]')
@@ -1119,6 +1115,7 @@ function onArrangeClick(event){
  if(action==='add-chapter'){addArrangeChapter();return}
  const chapterEl=button.closest('.arrange-chapter')
  const noteEl=button.closest('.arrange-note')
+ if(action==='note-place'&&noteEl){openPlacement(noteEl.dataset.file,chapterEl?.dataset.chapterId||'');return}
  if(action==='chapter-up'||action==='chapter-down'){
   if(!chapterEl)return
   const index=arrange.chapters.findIndex(chapter=>chapter.id===chapterEl.dataset.chapterId)
@@ -1132,7 +1129,7 @@ function onArrangeClick(event){
  }
  if(action==='chapter-delete'){
   if(!chapterEl)return
-  if(!confirm('删除这个章节？章节里的笔记会回到「未编排」，不会被删除。'))return
+  if(!confirm('删除这个章节？只移除本章的引用。没有其他引用的笔记会回到「未编排」，原文不会被删除。'))return
   pushArrangeHistory()
   arrange.chapters=arrange.chapters.filter(chapter=>chapter.id!==chapterEl.dataset.chapterId)
   markArrangeDirty()
@@ -1161,35 +1158,104 @@ function onArrangeClick(event){
   renderArrange()
  }
 }
-function onArrangeChange(event){
- const select=event.target.closest?.('select[data-role="move"]')
- if(!select||arrange.loading||arrange.saving||!arrange.loaded)return
- const noteEl=select.closest('.arrange-note')
- const file=noteEl?.dataset.file
- if(!file)return
- const targetId=select.value
- const targetChapter=targetId?arrangeChapter(targetId):null
- if(targetId&&!targetChapter){renderArrange();return}
- const chapterEl=select.closest('.arrange-chapter')
- if(chapterEl){
-  const source=arrangeChapter(chapterEl.dataset.chapterId)
-  if(!source||source.id===targetId)return
-  const index=source.notes.indexOf(file)
-  if(index<0)return
-  pushArrangeHistory()
-  source.notes.splice(index,1)
-  if(targetChapter)targetChapter.notes.push(file)
- }else{
-  if(!targetChapter||sourceContains(targetChapter,file))return
-  pushArrangeHistory()
-  targetChapter.notes.push(file)
+function filterArrangeRows(){
+ const q=$('arrangeFind').value.trim().toLowerCase()
+ const tokens=q.split(/\s+/).filter(Boolean),matches=new Set()
+ const chapters=$('arrangeChapters')
+ for(const section of chapters.querySelectorAll('.arrange-chapter')){
+  const title=section.querySelector('.arrange-title')?.value||''
+  for(const row of section.querySelectorAll('.arrange-note')){
+   const note=arrange.notesByFile.get(row.dataset.file)
+   const info=[title,note?.title,row.dataset.file,note?.type].join(' ').toLowerCase()
+   row.hidden=!tokens.every(term=>info.includes(term))
+   if(!row.hidden)matches.add(row.dataset.file)
+  }
+  section.hidden=!!q&&![...section.querySelectorAll('.arrange-note')].some(row=>!row.hidden)&&!tokens.every(term=>title.toLowerCase().includes(term))
  }
- markArrangeDirty()
- renderArrange()
+ for(const row of $('arrangeCandidates').querySelectorAll('.arrange-note')){
+  const note=arrange.notesByFile.get(row.dataset.file),info=[note?.title,row.dataset.file,note?.type,'未编排'].join(' ').toLowerCase()
+  row.hidden=!tokens.every(term=>info.includes(term))
+  if(!row.hidden)matches.add(row.dataset.file)
+ }
+ $('arrangeFindClear').hidden=!q
+ $('arrangeFindStatus').textContent=q?(matches.size?'找到 '+matches.size+' 篇（清空搜索可拖拽）':'没有找到笔记'):'';
+ $('arrangeWorkspace').classList.toggle('is-filtering',!!q)
+ if(q)destroyArrangeSortables();else if(!arrangeSortables.length)setupArrangeSortables()
 }
-function sourceContains(chapter,file){
- return chapter.notes.includes(file)
+let placement=null;
+function openPlacement(file,sourceId){
+ const note=arrange.notesByFile.get(file);if(!note)return;
+ placement={file,sourceId,targetId:''};
+ $('placeTitle').textContent='放到章节 · '+note.title;
+ const source=arrangeChapter(sourceId),paths=arrange.chapters.filter(c=>c.id!==sourceId&&c.notes.includes(file)).map(c=>c.title);
+ $('placeCurrent').textContent=source?'当前位置：'+source.title+(paths.length?'；还在：'+paths.join('、'):''):(paths.length?'已在：'+paths.join('、'):'这篇笔记还未编排');
+ $('placeFind').value='';$('placeNew').value='';$('placeNewDetails').open=false;
+ $('placeMessage').textContent='';$('placeRemove').hidden=$('placeReference').hidden=!sourceId;
+ $('placeMove').textContent=sourceId?'移动到':'放入章节';
+ renderPlacementTargets();$('placeDialog').showModal();$('placeFind').focus();
 }
+function renderPlacementTargets(){
+ if(!placement)return;
+ const filter=$('placeFind').value.trim().toLowerCase();
+ const targets=arrange.chapters.filter(c=>!c.notes.includes(placement.file)&&c.title.toLowerCase().includes(filter));
+ if(!targets.some(c=>c.id===placement.targetId))placement.targetId='';
+ $('placeTargets').replaceChildren(...targets.map(c=>{
+  const button=document.createElement('button');button.type='button';button.dataset.placeTarget=c.id;
+  button.setAttribute('aria-pressed',String(c.id===placement.targetId));
+  button.textContent=c.title;return button;
+ }));
+ if(!targets.length){const hint=document.createElement('p');hint.textContent=filter?'没有符合的章节':'没有可选的章节，可以新建一个。';$('placeTargets').append(hint)}
+ updatePlacementButtons();
+}
+function updatePlacementButtons(){
+ const can=!!(placement?.targetId||$('placeNew').value.trim());
+ $('placeMove').disabled=$('placeReference').disabled=!can;
+}
+function applyPlacement(action){
+ if(!placement||arrange.saving||arrange.loading)return;
+ const {file,sourceId,targetId}=placement,source=arrangeChapter(sourceId);
+ const title=$('placeNew').value.trim();
+ let target=title?arrange.chapters.find(c=>c.title===title):arrangeChapter(targetId);
+ if(action==='remove'){
+  if(!source?.notes.includes(file))return;
+ }else if(target?.notes.includes(file)){
+  $('placeMessage').textContent='这篇笔记已在该章节，请选其他章节。';return;
+ }else if(!target&&!title){
+  $('placeMessage').textContent='先选择或新建一个目标章节。';return;
+ }
+ pushArrangeHistory();
+ if(action!=='reference'&&source)source.notes=source.notes.filter(item=>item!==file);
+ if(action!=='remove'){
+  if(!target){target={id:freshArrangeId(),title,notes:[]};arrange.chapters.push(target)}
+  target.notes.push(file);
+ }
+ $('placeDialog').close();
+ arrange.status=action==='remove'?'已从「'+source.title+'」移除，原文保留':(action==='reference'?'已引用到「':(source?'已移动到「':'已放入「'))+target.title+'」';
+ markArrangeDirty(false);renderArrange();
+ const moved=[...$('arrangeWorkspace').querySelectorAll('.arrange-note:not([hidden])')].find(row=>row.dataset.file===file&&((action==='remove')||row.closest('.arrange-chapter')?.dataset.chapterId===target.id));
+ (moved?.querySelector('[data-action=note-place]')||$('arrangeFind')).focus({preventScroll:true});
+}
+$('arrangeFind').addEventListener('input',filterArrangeRows);
+$('arrangeFindClear').addEventListener('click',()=>{$('arrangeFind').value='';filterArrangeRows();$('arrangeFind').focus()});
+$('placeFind').addEventListener('input',renderPlacementTargets);
+$('placeFind').addEventListener('keydown',event=>{
+ if(event.key==='Enter'&&$('placeTargets').querySelectorAll('button').length===1){event.preventDefault();$('placeTargets').querySelector('button').click();$('placeMove').focus()}
+});
+$('placeTargets').addEventListener('click',event=>{
+ const button=event.target.closest('[data-place-target]');if(!button||!placement)return;
+ placement.targetId=button.dataset.placeTarget;$('placeNew').value='';
+ for(const option of $('placeTargets').querySelectorAll('button'))option.setAttribute('aria-pressed',String(option===button));
+ $('placeMessage').textContent='';updatePlacementButtons();
+});
+$('placeNew').addEventListener('input',()=>{
+ if($('placeNew').value.trim()){placement.targetId='';for(const option of $('placeTargets').querySelectorAll('button'))option.setAttribute('aria-pressed','false')}
+ $('placeMessage').textContent='';updatePlacementButtons();
+});
+$('placeCancel').onclick=()=>$('placeDialog').close();
+$('placeDialog').addEventListener('close',()=>{placement=null});
+$('placeMove').onclick=()=>applyPlacement('move');
+$('placeReference').onclick=()=>applyPlacement('reference');
+$('placeRemove').onclick=()=>applyPlacement('remove');
 function onArrangeInput(event){
  const input=event.target.closest?.('.arrange-title')
  if(!input)return
@@ -1204,10 +1270,9 @@ function onArrangeInput(event){
 }
 $('modeSwitch').addEventListener('click',toggleArrangement)
 $('arrangeMain').addEventListener('click',onArrangeClick)
-$('arrangeMain').addEventListener('change',onArrangeChange)
 $('arrangeMain').addEventListener('input',onArrangeInput)
 window.addEventListener('beforeunload',event=>{
- if(failed||(mode==='arrange'&&arrange.dirty)){event.preventDefault();event.returnValue=''}
+ if(failed||arrange.dirty){event.preventDefault();event.returnValue=''}
 })
 let current
 try{
@@ -1242,7 +1307,7 @@ if(embedded){
   const {kind,action,file,value}=e.data||{}
   if(kind==='palette'){document.body.dataset.theme=value==='light'?'light':'dark';return}
   if(kind!=='command')return
-  if(busy||$('box').open){status('请先完成当前操作');return}
+  if(busy||$('box').open||$('placeDialog').open){status('请先完成当前操作');return}
   if(action==='arrange'){if(mode!=='arrange')toggleArrangement();return}
   if(mode==='arrange'){toggleArrangement();if(mode==='arrange')return}
   if(action==='new')$('new').click()

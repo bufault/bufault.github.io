@@ -46,12 +46,32 @@
 
   const chaptersRoot = $('#chapters');
   if (!chaptersRoot) return; // 写作说明等普通页面只需要主题按钮
+  if('scrollRestoration' in history)history.scrollRestoration='manual';
 
   const cards = $$('.card', chaptersRoot);
-  const cardById = new Map(cards.map(card => [card.id, card]));
+  const cardByEntry = new Map(cards.map(card => [card.id, card]));
+  const keyOf = card => card.dataset.note || card.id;
+  const cardsByNote = new Map();
+  for (const card of cards) {
+    const id = keyOf(card);
+    if (!cardsByNote.has(id)) cardsByNote.set(id, []);
+    cardsByNote.get(id).push(card);
+  }
+  const findCard = (id, sec) => {
+    const entries = cardsByNote.get(id) || [];
+    return entries.find(card => sec && card.dataset.sec === sec) || entries.find(card => !card.hidden) || entries[0];
+  };
   const entryLinks = $$('.toc-item');
   const entryLinkById = new Map(entryLinks.map(link => [link.dataset.entry, link]));
   const chapterBlocks = $$('.chapter-block', chaptersRoot);
+  const outline=$('#noteOutline'), outlineToggle=$('#noteOutlineToggle'), outlineList=$('#noteOutlineList'), noteProgress=$('#noteProgress');
+  const headingCache=new WeakMap();
+  let outlineCard=null, outlineEntries=[], outlineCurrent=null;
+  const anchorParts=(hash=location.hash)=>{
+    const [id, encoded='']=hash.slice(1).split('/',2);
+    try{return {id,section:decodeURIComponent(encoded)}}catch{return {id,section:''}}
+  };
+  const anchorFor=(id,section)=>'#'+id+(section?'/'+encodeURIComponent(section):'');
 
   const chapterInfo = new Map();
   for (const chapter of $$('.toc-chapter')) {
@@ -62,7 +82,7 @@
       fold: $('.fold-btn', chapter),
       sub: $('.toc-sub', chapter),
       countEl: $('.cnt', chapter),
-      items: $$('.toc-item', chapter).map(link => ({ link, card: cardById.get(link.dataset.entry) })),
+      items: $$('.toc-item', chapter).map(link => ({ link, card: cardByEntry.get(link.dataset.entry) })),
     });
   }
 
@@ -93,6 +113,9 @@
   const tagChips = $$('[data-tag-filter]');
   const searchForm = $('#searchForm');
   const searchInput = $('#searchInput');
+  const topShortcut=$('#docsBackTop'),feedback=$('#readerFeedback');
+  searchInput?.setAttribute('title','Ctrl / ⌘ + K 或 / 搜索笔记');
+  topShortcut.addEventListener('click',()=>window.scrollTo({top:0,behavior:smoothBehavior}));
   const searchClear = $('#searchClear');
   const shownCount = $('#cnt');
   const totalCount = $('#tot');
@@ -116,19 +139,18 @@
   for (const value of (params.get('tag') || '').split(',').filter(Boolean)) state.tag.add(value);
   if (state.sec && !chapterInfo.has(state.sec)) state.sec = '';
 
-  const matchesBase = card => {
+  const tagsOf = new Map(cards.map(card => {
+    let tags = [];
+    try { tags = JSON.parse(card.dataset.tags || '[]'); } catch {}
+    return [card,new Set(Array.isArray(tags)?tags:[])];
+  }));
+  let renderedCards=[];
+  const matchesBase = (card, terms) => {
     if (state.type.size && !state.type.has(card.dataset.type)) return false;
     if (state.tag.size) {
-      let tags = [];
-      try { tags = JSON.parse(card.dataset.tags || '[]'); } catch {}
-      if (![...state.tag].some(tag => tags.includes(tag))) return false;
+      if (![...state.tag].some(tag => tagsOf.get(card).has(tag))) return false;
     }
-    const query = state.q.trim().toLowerCase();
-    if (query) {
-      const terms = query.split(/\s+/).filter(Boolean);
-      const haystack = card.dataset.search || '';
-      if (!terms.every(term => haystack.includes(term))) return false;
-    }
+    if (!terms.every(term => (card.dataset.search || '').includes(term))) return false;
     return true;
   };
 
@@ -152,7 +174,7 @@
     if (state.tag.size) query.set('tag', [...state.tag].join(','));
     let hash = hashOverride !== undefined ? hashOverride : location.hash;
     if (hash) {
-      const target = cardById.get(hash.slice(1));
+      const target = findCard(anchorParts(hash).id, state.sec);
       if (!target || target.hidden) hash = '';
     }
     const queryString = query.toString();
@@ -197,20 +219,87 @@
       }
     }
     updateTocOpen();
+    paintOutline(card||renderedCards[0]||null);
   };
+
+  function headingsOf(card){
+    if(!card)return [];
+    if(!headingCache.has(card)){
+      const used=new Set();
+      const found=$$('.markdown h1,.markdown h2,.markdown h3,.markdown h4,.markdown h5,.markdown h6',card).map(el=>{
+        const text=el.textContent.trim();
+        const base=text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'')||'section';
+        let key=base,suffix=2;while(used.has(key))key=base+'-'+suffix++;
+        used.add(key);el.id=card.id+'--part-'+key;
+        return {el,text,key,depth:Number(el.tagName[1])};
+      });
+      headingCache.set(card,found);
+    }
+    return headingCache.get(card);
+  }
+  function closeOutline(){outline.removeAttribute('data-open');outlineToggle.setAttribute('aria-expanded','false')}
+  outlineToggle.addEventListener('click',()=>{
+    const open=outline.toggleAttribute('data-open');outlineToggle.setAttribute('aria-expanded',String(open));
+    if(open)outlineList.querySelector('[aria-current],a')?.focus({preventScroll:true});
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&outline.hasAttribute('data-open')){closeOutline();outlineToggle.focus({preventScroll:true});}
+  });
+  function paintOutline(card){
+    if(document.body.classList.contains('writing'))card=null;
+    if(card&&outlineCard&&outline.hasAttribute('data-open'))return;
+    if(outlineCard===card){updateOutlineCurrent();return}
+    outlineCard=card;outlineCurrent=null;
+    const entries=headingsOf(card),base=Math.min(...entries.map(x=>x.depth));
+    outline.hidden=outlineToggle.hidden=entries.length===0;
+    if(!entries.length)closeOutline();
+    $('#noteOutlineTitle').textContent=card?$('h3',card).textContent:'';
+    outlineEntries=entries.map(item=>{
+      const link=document.createElement('a');
+      link.textContent=item.text;link.href=buildUrl(anchorFor(keyOf(card),item.key));
+      link.style.setProperty('--outline-depth',Math.min(4,item.depth-base));
+      link.onclick=event=>{
+        if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+        event.preventDefault();
+        const open=outline.hasAttribute('data-open');closeOutline();
+        if(open)outlineToggle.focus({preventScroll:true});
+        jumpToHeading(card,item.key,true,smoothBehavior);
+      };
+      return {...item,link};
+    });
+    outlineList.replaceChildren(...outlineEntries.map(item=>item.link));
+    updateOutlineCurrent();
+  }
+  function updateOutlineCurrent(forced){
+    if(!outlineEntries.length||!outlineCard)return;
+    const threshold=($('#readerToolbar')?.getBoundingClientRect().bottom??90)+22;
+    const box=outlineCard.getBoundingClientRect();
+    const percent=Math.max(0,Math.min(100,Math.round((threshold-box.top)*100/Math.max(1,box.height))));
+    if(noteProgress.value!==percent)noteProgress.value=percent;
+    let low=0,high=outlineEntries.length;
+    while(low<high){const mid=(low+high)>>>1;if(outlineEntries[mid].el.getBoundingClientRect().top<=threshold)low=mid+1;else high=mid}
+    const currentLink=(forced?outlineEntries.find(item=>item.key===forced):outlineEntries[low-1])?.link||null;
+    if(currentLink===outlineCurrent)return;
+    outlineCurrent?.removeAttribute('aria-current');
+    outlineCurrent=currentLink;outlineCurrent?.setAttribute('aria-current','location');
+  }
 
   const computeActive = () => {
     activeFrame = 0;
-    if (spyLocked||document.body.classList.contains('writing')||document.body.classList.contains('single')) return;
-    const topbar = $('.topbar');
-    const threshold = (topbar ? topbar.getBoundingClientRect().height : 58) + 26;
-    let next = null;
-    for (const card of cards) {
-      if (card.hidden) continue;
-      if (card.getBoundingClientRect().top <= threshold) next = card;
-      else break;
+    const writing=document.body.classList.contains('writing');
+    topShortcut.hidden=writing||scrollY<420;
+    if(writing||spyLocked)return;
+    if(document.body.classList.contains('single')){updateOutlineCurrent();return;}
+    const threshold = ($('#readerToolbar')?.getBoundingClientRect().bottom ?? 90) + 20;
+    let low=0,high=renderedCards.length;
+    while(low<high){
+      const mid=(low+high)>>>1;
+      if(renderedCards[mid].getBoundingClientRect().top<=threshold)low=mid+1;
+      else high=mid;
     }
-    setActive(next);
+    const currentCard=low?renderedCards[low-1]:null;
+    setActive(currentCard);
+    if(currentCard)updateOutlineCurrent();else paintOutline(renderedCards[0]||null);
   };
 
   const scheduleActive = () => {
@@ -251,17 +340,21 @@
     window.scrollTo({ top: 0, behavior: smoothBehavior });
   };
 
-  const applyFilters = () => {
+  const applyFilters = ({syncLocation=true}={}) => {
+    const terms=state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const baseVisible = new Map();
-    let baseCount = 0;
+    const matches = new Set(), included = new Set();
     for (const card of cards) {
-      const visible = matchesBase(card);
+      const visible = matchesBase(card,terms);
       baseVisible.set(card, visible);
-      if (visible) baseCount++;
+      if (visible) matches.add(keyOf(card));
     }
 
     for (const card of cards) {
-      card.hidden = !(baseVisible.get(card) && (!state.sec || card.dataset.sec === state.sec));
+      const id = keyOf(card);
+      const show = baseVisible.get(card) && !included.has(id) && (!state.sec || card.dataset.sec === state.sec);
+      card.hidden = !show;
+      if (show) included.add(id);
     }
     for (const block of chapterBlocks) {
       const inBlock = $$('.card', block);
@@ -281,8 +374,8 @@
       chapter.countEl.textContent = String(count);
       chapter.button.classList.toggle('is-empty', count === 0);
     }
-    if (allCount) allCount.textContent = String(baseCount);
-    const visibleCards = cards.filter(card => !card.hidden);
+    if (allCount) allCount.textContent = String(matches.size);
+    const visibleCards = renderedCards = cards.filter(card => !card.hidden);
     const shown = visibleCards.length;
     visibleCards.forEach((card, i) => {
       let nav = $('.reading-links',card);
@@ -295,14 +388,14 @@
       for(const [label,target] of [['上一篇',visibleCards[i-1]],['下一篇',visibleCards[i+1]]]){
         if(!target) continue;
         const link=document.createElement('a');
-        link.href='#'+target.id;
+        link.href=buildUrl('#'+keyOf(target));
         link.textContent=label+' · '+$('h3',target).textContent;
         link.onclick=e=>{e.preventDefault();goToCard(target)};
         nav.append(link);
       }
     });
     if (shownCount) shownCount.textContent = String(shown);
-    if (totalCount) totalCount.textContent = String(cards.length);
+    if (totalCount) totalCount.textContent = String(cardsByNote.size);
     if (empty) empty.hidden = shown > 0;
     if (emptyTitle) {
       emptyTitle.textContent = shown === 0
@@ -315,7 +408,7 @@
     }
     syncControls();
     updateTocOpen();
-    writeUrl();
+    if(syncLocation)writeUrl();
     scheduleActive();
   };
 
@@ -384,38 +477,50 @@
     searchInput?.focus();
   });
   document.addEventListener('keydown', event => {
-    if (event.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) {
+    const focus=document.activeElement;
+    const plainSlash=event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!focus?.isContentEditable&&!/INPUT|TEXTAREA/.test(focus?.tagName||'');
+    const quickSearch=(event.ctrlKey||event.metaKey)&&!event.altKey&&event.key.toLowerCase()==='k';
+    if(searchInput&&(plainSlash||quickSearch)&&!document.body.classList.contains('writing')){
       event.preventDefault();
       searchInput?.focus();
+      if(quickSearch)searchInput.select();
     }
   });
 
   // The library remains mounted while one private editor handles all write actions.
   const tabs=$('#workspaceTabs'),desk=$('#desk'),opened=new Map(),positions=new Map()
+  const readerModes=$('#readerModes');
+  let readingMode='flow';
+  try{if(localStorage.getItem('bf.read-mode')==='tabs')readingMode='tabs'}catch{}
   let current='home',lastRead='home',frame=null,ready=false,request=null
-  const first=location.hash.slice(1)
+  const syncReadingMode=()=>{
+    for(const button of $$('[data-read-mode]',readerModes))button.setAttribute('aria-pressed',String(button.dataset.readMode===readingMode));
+    readerModes.hidden=current==='editor'||current==='submitted';
+  };
+  const {id:first,section:firstSection}=anchorParts()
   const initialPanel=params.get('panel'),initialFile=params.get('edit')
   const label=card=>$('h3',card).textContent
   const theme=()=>frame?.contentWindow?.postMessage({kind:'palette',value:root.dataset.theme},location.origin)
   themeButton?.addEventListener('click',theme)
   function rememberTabs(){
-    try{sessionStorage.setItem('bf.openTabs',JSON.stringify([...opened.keys()].filter(id=>cardById.has(id))))}catch{}
+    try{sessionStorage.setItem('bf.openTabs',JSON.stringify([...opened.keys()].filter(id=>cardsByNote.has(id))))}catch{}
   }
   try{
     for(const id of JSON.parse(sessionStorage.getItem('bf.openTabs')||'[]')){
-      if(cardById.has(id))opened.set(id,label(cardById.get(id)))
+      if(cardsByNote.has(id))opened.set(id,label(findCard(id)))
     }
   }catch{}
   function drawTabs(){
     tabs.replaceChildren()
-    for(const [key,title] of [['home','总览'],...opened]){
+    const visibleTabs=[...opened].filter(([key])=>readingMode==='tabs'||!cardsByNote.has(key));
+    for(const [key,title] of [['home','总览'],...visibleTabs]){
       const wrap=document.createElement('span'),button=document.createElement('button')
       wrap.className=key+(current===key?' selected':'')
       button.textContent=title;button.title=title
       if(current===key)button.setAttribute('aria-current','page')
       button.onclick=()=>switchTo(key)
       wrap.append(button)
-      if(cardById.has(key)){
+      if(cardsByNote.has(key)){
         const x=document.createElement('button')
         x.textContent='×';x.setAttribute('aria-label','关闭 '+title)
         x.onclick=()=>{
@@ -428,15 +533,24 @@
       tabs.append(wrap)
     }
     rememberTabs()
+    syncReadingMode();
     const active=$('.selected',tabs)
     if(active)tabs.scrollLeft=active.offsetLeft-tabs.offsetLeft-30
   }
-  function switchTo(key,push=true){
-    const card=cardById.get(key)
+  function softEnter(el){
+    if(!el?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    el._viewAnimation?.cancel();
+    el._viewAnimation=el.animate([{opacity:.82,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:135,easing:'ease-out'});
+  }
+  function switchTo(key,push=true,chapter,route=true){
+    const previousSec=state.sec,old=current,oldScroll=scrollY;
+    if(chapter!==undefined)state.sec=chapterInfo.has(chapter)?chapter:'';
+    const card=findCard(key,state.sec);
+    if(card&&state.sec&&card.dataset.sec!==state.sec)state.sec='';
+    if(previousSec!==state.sec){manualFolds.clear();applyFilters({syncLocation:false})}
     if(!card&&!['home','editor','submitted'].includes(key))key='home'
     if(key==='submitted'&&!$('#publishedPreview'))key='home'
-    const old=current
-    positions.set(old,scrollY)
+    positions.set(old,oldScroll)
     current=key
     if(card||key==='home')lastRead=key
     closeMenu()
@@ -445,33 +559,102 @@
     desk.hidden=key!=='editor'&&key!=='submitted'
     if(frame)frame.hidden=key!=='editor'
     if($('#publishedPreview'))$('#publishedPreview').hidden=key!=='submitted'
-    for(const el of [...cards,...chapterBlocks])el.classList.remove('picked')
+    for(const el of $$('.picked',chaptersRoot))el.classList.remove('picked')
     if(card){
       if(card.hidden){
-        state.sec='';state.q='';state.type.clear();state.tag.clear()
-        searchInput.value='';applyFilters()
+        state.q='';state.type.clear();state.tag.clear()
+        searchInput.value='';applyFilters({syncLocation:false})
       }
       opened.set(key,label(card))
       card.classList.add('picked');card.closest('.chapter-block').classList.add('picked')
       setActive(card)
+      if(old!==key||previousSec!==state.sec)softEnter(card)
     }
     if(key==='editor')opened.set(key,'写作')
+    if(key==='editor'||key==='submitted')paintOutline(null);
+    else if(card)paintOutline(card);
+    else if(old!==key){setActive(null);paintOutline(null);scheduleActive();}
+    if(old!==key){
+      if(key==='editor'&&frame)softEnter(frame);
+      if(key==='submitted')softEnter($('#publishedPreview'));
+    }
     drawTabs()
     const baseURL=new URL(buildUrl(card?'#'+key:''),location.href)
     if(key==='editor')baseURL.searchParams.set('panel','write')
     const url=baseURL.pathname+baseURL.search+baseURL.hash
-    if(push&&old!==key)history.pushState({panel:key},'',url)
-    else history.replaceState({panel:key},'',url)
+    if(route){
+      if(push&&(old!==key||previousSec!==state.sec))history.pushState({panel:key},'',url)
+      else history.replaceState({panel:key},'',url)
+    }
     window.scrollTo({top:positions.get(key)||0,behavior:'instant'})
   }
-  const goToCard=card=>{if(card)switchTo(card.id)}
+  function jumpInFlow(id,{chapter,push=true,behavior=smoothBehavior,offset=0,section=''}={}){
+    if(!cardsByNote.has(id))return;
+    if(current!=='home')switchTo('home',false,chapter,false);
+    else if(chapter!==undefined&&chapter!==state.sec){
+      state.sec=chapterInfo.has(chapter)?chapter:'';manualFolds.clear();applyFilters({syncLocation:false});
+    }
+    let target=findCard(id,state.sec);
+    if(target.hidden){
+      state.sec='';state.q='';state.type.clear();state.tag.clear();manualFolds.clear();
+      if(searchInput)searchInput.value='';applyFilters({syncLocation:false});target=findCard(id,'');
+    }
+    closeMenu();
+    const item=section?headingsOf(target).find(entry=>entry.key===section):null;
+    traceNoteLocation(id,item?.key||'',push);
+    lockSpy(target);paintOutline(target);updateOutlineCurrent(item?.key);
+    scrollToReadingTarget(item?.el||target,behavior,offset);
+  }
+  function traceNoteLocation(id,section,push){
+    const url=buildUrl(anchorFor(id,section)),existing=location.pathname+location.search+location.hash;
+    if(push&&url!==existing)history.pushState({panel:current},'',url);
+    else history.replaceState({panel:current},'',url);
+  }
+  function scrollToReadingTarget(el,behavior,offset=0){
+    const bar=$('#readerToolbar'),gap=(bar?.getBoundingClientRect().height||0)+($('.topbar')?.getBoundingClientRect().height||0)+14;
+    window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top+scrollY-gap+offset),behavior});
+  }
+  function jumpToHeading(card,section,push,behavior){
+    if(readingMode==='flow'){jumpInFlow(keyOf(card),{section,push,behavior});return}
+    const item=headingsOf(card).find(entry=>entry.key===section);
+    if(!item)return;
+    traceNoteLocation(keyOf(card),section,push);
+    lockSpy(card);paintOutline(card);updateOutlineCurrent(item.key);
+    scrollToReadingTarget(item.el,behavior);
+  }
+  function goToCard(card,chapter){
+    if(!card)return;
+    closeOutline();
+    if(readingMode==='flow'){
+      // The unfiltered overview stays one stream even when opened through the directory.
+      jumpInFlow(keyOf(card),{chapter:state.sec?chapter:undefined});
+    }else switchTo(keyOf(card),true,chapter);
+  }
+  readerModes.addEventListener('click',event=>{
+    const next=event.target.closest('button[data-read-mode]')?.dataset.readMode;
+    if(!next||next===readingMode)return;
+    const route=anchorParts();
+    const at=activeCard||findCard(route.id,state.sec);
+    const explicit=at&&route.id===keyOf(at)?route.section:'';
+    const section=explicit||(outlineCurrent?.getAttribute('href')?anchorParts(new URL(outlineCurrent.href,location.href).hash).section:'');
+    readingMode=next;
+    try{localStorage.setItem('bf.read-mode',next)}catch{}
+    if(at){
+      if(next==='flow')jumpInFlow(keyOf(at),{chapter:state.sec,behavior:'instant',push:false,section});
+      else {switchTo(keyOf(at),false,state.sec);if(section)jumpToHeading(at,section,false,'instant');}
+    }
+    drawTabs();
+  });
+
   function openDesk(action='resume',file=''){
     switchTo('editor')
     if(!frame){
       frame=document.createElement('iframe')
       frame.title='笔记工坊'
       frame.src='/write/?embedded=1'
-      desk.append(frame)
+      const pending=document.createElement('p');pending.className='desk-loading';pending.setAttribute('role','status');pending.textContent='正在打开笔记工坊…';
+      desk.append(pending,frame);
+      frame.addEventListener('load',()=>{pending.remove();if(current==='editor')softEnter(frame)},{once:true});
     }
     if(action!=='resume')request={kind:'command',action,file}
     sendRequest()
@@ -509,6 +692,24 @@
       e.preventDefault();switchTo('home')
     }
   },true)
+  for(const pre of $$('.card .markdown pre',chaptersRoot)){
+    const code=pre.querySelector('code');if(!code)continue;
+    const wrap=document.createElement('div'),copy=document.createElement('button');
+    wrap.className='reader-code';copy.className='reader-copy';copy.type='button';copy.textContent='复制';copy.setAttribute('aria-label','复制代码');
+    pre.before(wrap);wrap.append(pre,copy);
+    let timer;
+    copy.addEventListener('click',async()=>{
+      let copied=false;
+      try{await navigator.clipboard.writeText(code.textContent);copied=true}catch{}
+      if(!copied){
+        const selection=window.getSelection(),range=document.createRange();range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
+        try{copied=document.execCommand('copy')}catch{}
+        if(copied)selection.removeAllRanges();
+      }
+      copy.textContent=copied?'已复制':'已选中';feedback.textContent=copied?'代码已复制':'已选中代码，可手动复制';
+      clearTimeout(timer);timer=setTimeout(()=>{copy.textContent='复制';feedback.textContent=''},1600);
+    });
+  }
   for(const card of cards){
     const h=$('h3',card),b=document.createElement('button')
     b.textContent=h.textContent;b.onclick=()=>goToCard(card);h.replaceChildren(b)
@@ -517,9 +718,15 @@
     input?.addEventListener(input===searchInput?'input':'click',()=>{if(current!=='home')switchTo('home')},true)
   }
   window.addEventListener('popstate',e=>{
-    const key=e.state?.panel||location.hash.slice(1)||'home'
-    if(key==='editor'&&!frame)openDesk()
-    else switchTo(key,false)
+    const {id:entry,section}=anchorParts();
+    const key=e.state?.panel||entry||'home';
+    const chapter=new URLSearchParams(location.search).get('sec')||'';
+    if(key==='editor'&&!frame)openDesk();
+    else if(readingMode==='flow'&&cardsByNote.has(entry))jumpInFlow(entry,{chapter,push:false,behavior:'instant',section});
+    else if(readingMode==='tabs'&&cardsByNote.has(entry)){
+      switchTo(entry,false,chapter);
+      if(section)jumpToHeading(findCard(entry,state.sec),section,false,'instant');
+    }else switchTo(key,false,chapter);
   })
   window.addEventListener('pagehide',()=>{
     try{sessionStorage.setItem('bf.lastPosition',JSON.stringify([current,scrollY]))}catch{}
@@ -527,35 +734,34 @@
   for (const link of entryLinks) {
     link.addEventListener('click', event => {
       event.preventDefault();
-      const card = cardById.get(link.dataset.entry);
+      const card = cardByEntry.get(link.dataset.entry);
       if (!card) return;
       closeMenu();
-      goToCard(card);
+      goToCard(card,card.dataset.sec);
     });
   }
 
-  try {
-    const saved=JSON.parse(localStorage.getItem('bf.reading'));
-    const last=cardById.get(saved?.id);
-    if(last&&!location.hash&&!location.search){
-      const resume=document.createElement('button');
-      resume.className='resume-reading';
-      resume.textContent='继续阅读 · '+$('h3',last).textContent;
+  {
+    let saved=null;try{saved=JSON.parse(localStorage.getItem('bf.reading'))}catch{}
+    const resume=$('#readerStart');
+    const last=location.hash||location.search?null:findCard(saved?.id,saved?.sec);
+    if(cards.length){
+      resume.hidden=false;
+      if(last)resume.textContent='继续阅读 · '+$('.card-head h3',last).textContent;
       resume.onclick=()=>{
-        goToCard(last)
-        window.scrollTo({top:last.getBoundingClientRect().top+scrollY+saved.offset,behavior:smoothBehavior});
-        resume.hidden=true;
+        const target=last||renderedCards[0];if(!target)return;
+        if(last&&readingMode==='flow')jumpInFlow(keyOf(last),{chapter:saved?.sec,offset:Math.max(0,(saved.offset||0)-120)});
+        else goToCard(target,last?saved?.sec:undefined);
       };
-      chaptersRoot.before(resume);
     }
     const remember=()=>{
       if(!activeCard||activeCard.hidden)return;
       const rect=activeCard.getBoundingClientRect();
-      if(rect.top<innerHeight&&rect.bottom>0)localStorage.setItem('bf.reading',JSON.stringify({id:activeCard.id,offset:-rect.top}));
+      if(rect.top<innerHeight&&rect.bottom>0)localStorage.setItem('bf.reading',JSON.stringify({id:keyOf(activeCard),sec:state.sec,offset:-rect.top}));
     };
-    window.addEventListener('pagehide',remember);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)remember()});
-  }catch{}
+    window.addEventListener('pagehide',()=>{try{remember()}catch{}});
+    document.addEventListener('visibilitychange',()=>{try{if(document.hidden)remember()}catch{}});
+  }
   if (searchInput) searchInput.value = state.q;
   syncControls();
   applyFilters();
@@ -564,11 +770,12 @@
 
   if(initialPanel==='write'){current='editor';openDesk(initialFile?'edit':params.get('view')==='arrange'?'arrange':'resume',initialFile||'')}
   else if(history.state?.panel==='editor')openDesk()
-  else switchTo(cardById.has(first)?first:'home',false)
+  else if(readingMode==='flow'&&cardsByNote.has(first)){drawTabs();jumpInFlow(first,{chapter:state.sec,push:false,behavior:'instant',section:firstSection});}
+  else {switchTo(cardsByNote.has(first)?first:'home',false);if(firstSection&&cardsByNote.has(first))jumpToHeading(findCard(first,state.sec),firstSection,false,'instant');}
   if(performance.getEntriesByType('navigation')[0]?.type==='reload'){
     try{
       const [id,y]=JSON.parse(sessionStorage.getItem('bf.lastPosition'))
-      if(id===current)window.scrollTo(0,y)
+      if(id===current&&!firstSection&&(!first||y>0))window.scrollTo({top:y,behavior:'instant'})
     }catch{}
   }
 })();
