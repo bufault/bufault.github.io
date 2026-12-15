@@ -1,3 +1,25 @@
+// The handbook and the writer are standalone pages without Swup containers.
+// Let the browser load them as full documents so Swup never leaves a partial
+// transition behind when the browser's Back button returns to a Hexo page.
+;(()=>{
+  const isStandalone=pathname=>/^\/(?:docs|write)(?:\/|$)/.test(pathname)
+  const patchSwup=swup=>{
+    if(!swup||swup.__bfIgnoreStandalone)return
+    const original=swup.shouldIgnoreVisit.bind(swup)
+    swup.shouldIgnoreVisit=(url,context)=>{
+      try{
+        const target=new URL(url,location.href)
+        if(target.origin===location.origin&&isStandalone(target.pathname))return true
+      }catch{}
+      return original(url,context)
+    }
+    swup.__bfIgnoreStandalone=true
+  }
+  const init=()=>patchSwup(window.swup)
+  if(window.swup)init()
+  else document.addEventListener('DOMContentLoaded',init,{once:true})
+})()
+
 document.addEventListener('input',event=>{
   if(!event.target.matches('#study-index input'))return
   const root=event.target.closest('#study-index')

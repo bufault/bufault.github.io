@@ -4,7 +4,8 @@ const groups = [
   ['阶段总结','flag','回看这一阶段，定下下一步']
 ]
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-hexo.extend.injector.register('head_end','<link rel="stylesheet" href="/study.css"><script src="/study.js" defer></script>')
+const studyVersion = require('node:crypto').createHash('sha1').update(require('node:fs').readFileSync(require('node:path').join(hexo.base_dir, 'source/study.js'))).digest('hex').slice(0, 8)
+hexo.extend.injector.register('head_end',`<link rel="stylesheet" href="/study.css"><script src="/study.js?v=${studyVersion}" defer></script>`)
 hexo.extend.filter.register('after_render:html', html => {
   const marker = '<div id="study-index"></div>'
   if (!html.includes(marker)) return html
