@@ -502,7 +502,7 @@
   const readerModes=$('#readerModes');
   let readingMode='flow';
   try{if(localStorage.getItem('bf.read-mode')==='tabs')readingMode='tabs'}catch{}
-  let current='home',lastRead='home',frame=null,ready=false,request=null
+  let current='home',lastRead='home',frame=null,ready=false,request=null,deskView='write'
   const syncReadingMode=()=>{
     for(const button of $$('[data-read-mode]',readerModes))button.setAttribute('aria-pressed',String(button.dataset.readMode===readingMode));
     readerModes.hidden=current==='editor'||current==='submitted';
@@ -579,7 +579,7 @@
       setActive(card)
       if(old!==key||previousSec!==state.sec)softEnter(card)
     }
-    if(key==='editor')opened.set(key,'写作')
+    if(key==='editor')opened.set(key,deskView==='arrange'?'编排':'写作')
     if(key==='editor'||key==='submitted')paintOutline(null);
     else if(card)paintOutline(card);
     else if(old!==key){setActive(null);paintOutline(null);scheduleActive();}
@@ -590,7 +590,7 @@
     }
     drawTabs()
     const baseURL=new URL(buildUrl(card?'#'+key:''),location.href)
-    if(key==='editor')baseURL.searchParams.set('panel','write')
+    if(key==='editor'){baseURL.searchParams.set('panel','write');if(deskView==='arrange')baseURL.searchParams.set('view','arrange')}
     const url=baseURL.pathname+baseURL.search+baseURL.hash
     if(route){
       if(push&&(old!==key||previousSec!==state.sec))history.pushState({panel:key},'',url)
@@ -661,12 +661,20 @@
     if(window.bfSlide)window.bfSlide(change,next==='tabs'?1:-1);else change();
   });
 
-  function openDesk(action='resume',file=''){
-    switchTo('editor')
+  function openDesk(action='resume',file='',push=true){
+    if(action==='arrange')deskView='arrange';
+    else if(action!=='resume')deskView='write';
+    switchTo('editor',push)
     if(!frame){
       frame=document.createElement('iframe')
       frame.title='笔记工坊'
-      frame.src='/write/?embedded=1'
+      const url=new URL('/write/',location.origin)
+      url.searchParams.set('embedded','1')
+      if(deskView==='arrange')url.searchParams.set('view','arrange')
+      const script=$('script[src*="/docs/knowledge.js"]')
+      const version=script?new URL(script.src,location.href).searchParams.get('v'):''
+      if(version)url.searchParams.set('v',version)
+      frame.src=url.pathname+url.search
       const pending=document.createElement('p');pending.className='desk-loading';pending.setAttribute('role','status');pending.textContent='正在打开笔记工坊…';
       desk.append(pending,frame);
       frame.addEventListener('load',()=>{pending.remove();if(current==='editor')softEnter(frame)},{once:true});
@@ -683,6 +691,17 @@
     if(!frame||event.origin!==location.origin||event.source!==frame.contentWindow)return
     const data=event.data
     if(data?.kind==='ready'){ready=true;sendRequest()}
+    if(data?.kind==='mode'&&['write','arrange'].includes(data.file)){
+      deskView=data.file
+      if(opened.has('editor'))opened.set('editor',deskView==='arrange'?'编排':'写作')
+      if(current==='editor'){
+        const url=new URL(location.href);
+        url.searchParams.set('panel','write')
+        if(deskView==='arrange')url.searchParams.set('view','arrange');else url.searchParams.delete('view');
+        history.replaceState({...history.state,panel:'editor'},'',url.pathname+url.search+url.hash)
+        drawTabs()
+      }
+    }
     if(data?.kind==='read'){
       if(window.bfSlide)window.bfSlide(()=>switchTo(lastRead),-1);else switchTo(lastRead);
     }
@@ -712,7 +731,7 @@
     if(link.pathname==='/write/'){
       e.preventDefault();e.stopPropagation()
       const args=new URL(link.href).searchParams
-      openDesk(args.has('edit')?(args.get('delete')==='1'?'delete':'edit'):args.get('view')==='arrange'?'arrange':link.classList.contains('write-link')?'resume':'new',args.get('edit')||'')
+      openDesk(args.has('edit')?(args.get('delete')==='1'?'delete':'edit'):args.get('view')==='arrange'?'arrange':link.classList.contains('write-link')?'write':'new',args.get('edit')||'')
     }else if(link.matches('.brand')){
       e.preventDefault();switchTo('home')
     }
@@ -746,7 +765,7 @@
     const {id:entry,section}=anchorParts();
     const key=e.state?.panel||entry||'home';
     const chapter=new URLSearchParams(location.search).get('sec')||'';
-    if(key==='editor'&&!frame)openDesk();
+    if(key==='editor')openDesk(new URLSearchParams(location.search).get('view')==='arrange'?'arrange':'write','',false);
     else if(readingMode==='flow'&&cardsByNote.has(entry))jumpInFlow(entry,{chapter,push:false,behavior:'instant',section});
     else if(readingMode==='tabs'&&cardsByNote.has(entry)){
       switchTo(entry,false,chapter);
@@ -793,7 +812,7 @@
   window.addEventListener('scroll', scheduleActive, { passive: true });
   window.addEventListener('resize', scheduleActive);
 
-  if(initialPanel==='write'){current='editor';openDesk(initialFile?(params.get('delete')==='1'?'delete':'edit'):params.get('view')==='arrange'?'arrange':'resume',initialFile||'')}
+  if(initialPanel==='write'){current='editor';openDesk(initialFile?(params.get('delete')==='1'?'delete':'edit'):params.get('view')==='arrange'?'arrange':'write',initialFile||'')}
   else if(history.state?.panel==='editor')openDesk()
   else if(readingMode==='flow'&&cardsByNote.has(first)){drawTabs();jumpInFlow(first,{chapter:state.sec,push:false,behavior:'instant',section:firstSection});}
   else {switchTo(cardsByNote.has(first)?first:'home',false);if(firstSection&&cardsByNote.has(first))jumpToHeading(findCard(first,state.sec),firstSection,false,'instant');}

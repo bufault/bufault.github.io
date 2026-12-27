@@ -1252,6 +1252,7 @@ function setMode(next,syncUrl=true){
   history.replaceState(null,'',location.pathname+(search?'?'+search:'')+location.hash)
  }
  if(next==='arrange')renderArrange(true)
+ notifyDesk('mode',next)
  if(previous!==next){
   const pane=$(next==='arrange'?'arrangeMain':'editorMain');
   enterWriterView(pane);
@@ -1476,6 +1477,22 @@ async function restoreConnection(){
  $('auth').textContent='已连接';status(note.conflicted?'有版本冲突 · 自动备份已暂停，点存到私有仓库另存':'已连接 GitHub（本机已记住）')
  try{ if(mode==='arrange')await loadArrange();else {await openPendingEdit();queueBackup();refreshDraft()} }catch(e){status(e.message)}
 }
+let deskModeTimer
+function requestDeskMode(next){
+ clearTimeout(deskModeTimer)
+ const retry=()=>{
+  const blocker=$('box').open&&$('settings').hidden
+  if(busy||blocker||$('placeDialog').open||$('chapterMoveDialog').open){
+   status('当前操作完成后自动切换到'+(next==='arrange'?'编排':'写作'))
+   deskModeTimer=setTimeout(retry,250);return
+  }
+  if(mode!==next){
+   setMode(next)
+   if(next==='arrange'&&!arrange.loaded&&!arrange.loading&&!arrange.error)loadArrange()
+  }else notifyDesk('mode',mode)
+ }
+ retry()
+}
 if(embedded){
  document.querySelector('header a').onclick=e=>{e.preventDefault();notifyDesk('read')}
  window.addEventListener('message',e=>{
@@ -1483,8 +1500,9 @@ if(embedded){
   const {kind,action,file,value}=e.data||{}
   if(kind==='palette'){document.body.dataset.theme=value==='light'?'light':'dark';return}
   if(kind!=='command')return
-  if(busy||$('box').open||$('placeDialog').open){status('请先完成当前操作');return}
-  if(action==='arrange'){if(mode!=='arrange')toggleArrangement();return}
+  if(action==='arrange'||action==='write'){requestDeskMode(action);return}
+  clearTimeout(deskModeTimer)
+  if(busy||$('box').open||$('placeDialog').open||$('chapterMoveDialog').open){status('请先完成当前操作');return}
   if(mode==='arrange'){toggleArrangement();if(mode==='arrange')return}
   if(action==='new')$('new').click()
   if((action==='edit'||action==='delete')&&safe(file)&&save()){
