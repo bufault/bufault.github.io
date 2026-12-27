@@ -214,3 +214,18 @@ body.arranging #deleteCurrent{display:none}
 .arrange-chapter-head .arrange-title:not([readonly]){cursor:text}
 .arrange-chapter-head .chapter-drag{cursor:grab}
 .arrange-chapter-head:hover .chapter-fold:not(:disabled){color:var(--ink);background:color-mix(in srgb,var(--rose) 9%,transparent)}
+
+/* Compact numbering controls; preview labels never modify the editable title. */
+.arrange-number-settings{display:flex;align-items:center;flex-wrap:wrap;gap:7px 10px;margin:0 0 10px;color:var(--muted);font-size:.82rem}
+.arrange-number-settings label{font-weight:600;color:var(--ink)}
+.arrange-number-settings select{width:auto;max-width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font-size:.82rem}
+.arrange-number-settings small{font-size:.78rem}
+.arrange-chapter-head .chapter-number{flex:none;min-height:30px;padding:2px 6px;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:5px;background:transparent}
+.arrange-chapter-head .chapter-number:hover{color:var(--ink);border-color:var(--rose)}
+.arrange-note-number{font-size:.79em;color:var(--muted);margin-inline-end:.42em;font-weight:500}
+#chapterNumberDialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:1rem;width:min(460px,calc(100vw - 24px));max-height:90dvh;overflow:auto}
+#chapterNumberDialog::backdrop{background:#0007}
+#chapterNumberDialog p{color:var(--muted);overflow-wrap:anywhere}
+#chapterNumberDialog #chapterNumberInput{width:100%;margin-block:.35rem .5rem}
+#chapterNumberDialog .place-actions{gap:6px}
+@media(max-width:600px){.arrange-number-settings small{flex-basis:100%}.arrange-number-settings select{max-width:calc(100% - 70px)}.arrange-chapter-head .chapter-number{font-size:11px;padding-inline:4px}}

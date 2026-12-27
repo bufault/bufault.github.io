@@ -79,8 +79,8 @@
     chapterInfo.set(key, {
       n: key,
       row:chapter,
-      title:$('.st',chapter).textContent,
-      path:$('.st',chapter).textContent.split('/').map(s=>s.trim()).filter(Boolean).join(' / '),
+      title:chapter.dataset.path||$('.st',chapter).textContent,
+      path:(chapter.dataset.path||$('.st',chapter).textContent).split('/').map(s=>s.trim()).filter(Boolean).join(' / '),
       descendants:new Set([key]),
       matchCount:0,
       button: $('.toc-chapter-btn', chapter),
@@ -98,26 +98,25 @@
   // complete tree, including non-adjacent descendants and parents with notes.
   const treeRoot={children:new Map(),rows:[]};
   for(const chapter of $$('.toc-chapter')){
-    const title=$('.st',chapter);
-    const parts=title.textContent.split('/').map(s=>s.trim()).filter(Boolean);
-    if(!parts.length)parts.push(title.textContent);
+    const title=chapter.dataset.path||$('.st',chapter).textContent;
+    let parts;try{parts=JSON.parse(chapter.dataset.lineage||'null')}catch{}
+    if(!Array.isArray(parts)||!parts.length)parts=title.split('/').map(s=>s.trim()).filter(Boolean).map(name=>({name,label:name}));
+    if(!parts.length)parts.push({name:title,label:title});
     let node=treeRoot;
-    for(const name of parts){
-      if(!node.children.has(name))node.children.set(name,{name,children:new Map(),rows:[]});
+    for(const {name,label} of parts){
+      if(!node.children.has(name))node.children.set(name,{name,label,children:new Map(),rows:[]});
       node=node.children.get(name);
     }
     node.rows.push(chapter);
   }
   function mountTree(node,host){
-    let siblingNo=0;
     for(const child of node.children.values()){
-      siblingNo++;
       let parent=host;
       if(child.rows.length){
         // A configured chapter keeps its own identity, even if it has no
         // direct notes. Its own list also contains all actual subchapters.
         for(const row of child.rows){
-          $('.st',row).textContent=child.name;
+          $('.st',row).textContent=child.label;
           $('.st',row).title=chapterInfo.get(row.dataset.sec).title;
           host.append(row);
         }
@@ -125,7 +124,7 @@
       }else if(child.children.size){
         // An implied path segment is only a grouping label, not a saved chapter.
         const folder=document.createElement('details'),summary=document.createElement('summary');
-        folder.className='toc-folder';folder.open=true;summary.textContent=siblingNo+'.'+' '+child.name;folder.append(summary);host.append(folder);parent=folder;
+        folder.className='toc-folder';folder.open=true;summary.textContent=child.label;folder.append(summary);host.append(folder);parent=folder;
       }
       mountTree(child,parent);
     }
@@ -236,11 +235,13 @@
       return;
     }
     activeLink?.classList.remove('on');
+    activeLink?.removeAttribute('aria-current');
     activeId = nextId;
     activeCard = card || null;
     activeLink = nextId ? entryLinkById.get(nextId) || null : null;
     if (activeLink) {
       activeLink.classList.add('on');
+      activeLink.setAttribute('aria-current','location');
       const linkRect = activeLink.getBoundingClientRect();
       const sidebarRect = sidebar?.getBoundingClientRect();
       if (sidebar && activeLink.offsetParent && sidebarRect
@@ -328,7 +329,13 @@
       if(renderedCards[mid].getBoundingClientRect().top<=threshold)low=mid+1;
       else high=mid;
     }
-    const currentCard=low?renderedCards[low-1]:null;
+    let currentCard=low?renderedCards[low-1]:null;
+    // A short final note may not be scrollable all the way up to the reading
+    // threshold. Keep its explicit selection while it is in view at the end.
+    if(activeCard&&!activeCard.hidden&&anchorParts().id===keyOf(activeCard)&&scrollY+innerHeight>=document.documentElement.scrollHeight-2){
+      const rect=activeCard.getBoundingClientRect();
+      if(rect.top>threshold&&rect.top<innerHeight)currentCard=activeCard;
+    }
     setActive(currentCard);
     if(currentCard)updateOutlineCurrent();else paintOutline(renderedCards[0]||null);
   };

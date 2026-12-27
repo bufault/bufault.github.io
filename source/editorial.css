@@ -1306,3 +1306,84 @@ html[data-bf-brightness]:not([data-bf-vscode]) #swup:has(.bf-masthead):not(:has(
  width:100%;height:32px;margin:0;padding:0;background:transparent;accent-color:#b3d4ee;cursor:pointer
 }
 :is(#bf-appearance,#bf-inner-appearance) .bf-brightness-hint{margin:0;font-size:.78rem;opacity:.83}
+
+/* Learning handbook TOC: a quiet reading rail, not a stack of filled pills.
+   Preserve the existing palette, wallpaper and independent sidebar scrolling. */
+.docs-page #sidebar{
+ --bf-toc-label:var(--bf-muted);
+ --bf-toc-active:#a43d30;
+ --bf-toc-rail:color-mix(in srgb,var(--bf-muted) 28%,transparent);
+ scrollbar-width:thin;
+ scrollbar-color:var(--bf-toc-rail) transparent;
+}
+html:is([data-theme="dark"],[data-bf-vscode],[data-bf-inner-scene]) .docs-page #sidebar{--bf-toc-active:#ff907d}
+@media(min-width:981px){
+ .docs-page .layout{grid-template-columns:clamp(208px,18vw,242px) minmax(0,1fr)}
+}
+.docs-page #sidebar #sectionFilters{
+ border-inline-start:1px solid var(--bf-toc-rail);
+ margin-inline-start:7px;
+ padding-inline-start:10px;
+ min-width:0;
+}
+.docs-page #sidebar #sectionFilters :is(.sec-all,.toc-chapter-btn,.toc-item,.fold-btn,.toc-folder summary){
+ background:transparent;
+ box-shadow:none;border-color:transparent;border-radius:3px;
+ color:var(--bf-toc-label);
+ font-size:13px;font-weight:400;line-height:1.55;
+ min-width:0;
+ transition:color 220ms var(--bf-motion-ease,ease-out);
+}
+.docs-page #sidebar #sectionFilters :is(.sec-all,.toc-chapter-btn,.toc-item,.toc-folder summary){
+ padding-block:6px;
+ padding-inline:5px;
+}
+.docs-page #sidebar #sectionFilters :is(.toc-chapter,.toc-folder){margin-block:0;min-width:0}
+.docs-page #sidebar #sectionFilters .toc-folder{padding-inline-start:0}
+.docs-page #sidebar #sectionFilters .toc-folder>.toc-chapter,
+.docs-page #sidebar #sectionFilters .toc-folder>.toc-folder{margin-inline-start:12px}
+.docs-page #sidebar #sectionFilters .toc-sub{padding-block:1px 2px;padding-inline-start:12px}
+.docs-page #sidebar #sectionFilters .toc-sub .toc-sub .toc-sub{padding-inline-start:7px}
+.docs-page #sidebar #sectionFilters .toc-row{gap:1px;align-items:flex-start}
+.docs-page #sidebar #sectionFilters .toc-row .toc-chapter-btn{align-items:baseline}
+.docs-page #sidebar #sectionFilters .toc-chapter-btn .st{
+ white-space:normal;overflow-wrap:anywhere;overflow:visible;text-overflow:clip;min-width:0;
+}
+.docs-page #sidebar #sectionFilters .toc-item span:last-child{min-width:0;overflow-wrap:anywhere}
+.docs-page #sidebar #sectionFilters :is(.cnt,#allCount){font-size:10px;opacity:.68;color:var(--bf-toc-label)}
+.docs-page #sidebar #sectionFilters .fold-btn{width:24px;height:30px;flex:none;font-size:12px}
+.docs-page #sidebar #sectionFilters .fold-btn .fold{transition:transform 260ms var(--bf-motion-ease,ease-out)}
+.docs-page #sidebar #sectionFilters :is(.sec-all,.toc-chapter-btn,.toc-item,.fold-btn,.toc-folder summary):hover{
+ color:var(--bf-ink);background:transparent;box-shadow:none
+}
+.docs-page #sidebar #sectionFilters :is(.sec-all[aria-pressed="true"],.toc-chapter-btn.selected){
+ color:var(--bf-ink);font-weight:600;background:transparent;box-shadow:none
+}
+.docs-page #sidebar #sectionFilters:not(:has(.toc-item.on)) :is(.sec-all[aria-pressed="true"],.toc-chapter-btn.selected),
+.docs-page #sidebar #sectionFilters .toc-item.on{
+ color:var(--bf-toc-active);background:transparent;box-shadow:none;font-weight:500
+}
+.docs-page #sidebar #sectionFilters :is(button,a,summary):focus-visible,
+.docs-page #sidebar .chip:focus-visible{outline:1px solid var(--bf-toc-active);outline-offset:-1px}
+.docs-page #sidebar .chips .chip{
+ border:0;background:transparent;box-shadow:none;
+ color:var(--bf-toc-label);border-radius:3px;font-weight:400;
+}
+.docs-page #sidebar .chips .chip:hover{color:var(--bf-ink);background:transparent}
+.docs-page #sidebar .chips .chip[aria-pressed="true"]{
+ color:var(--bf-toc-active);background:transparent;box-shadow:none;
+ text-decoration:underline;text-underline-offset:3px;
+}
+@media(max-width:980px){
+ .docs-page #sidebar #sectionFilters :is(.toc-chapter-btn,.toc-item,.sec-all){min-height:36px}
+ .docs-page #sidebar #sectionFilters .fold-btn{width:32px;height:36px}
+}
+@media(prefers-reduced-motion:reduce){
+ .docs-page #sidebar #sectionFilters :is(.sec-all,.toc-chapter-btn,.toc-item,.fold-btn,.toc-folder summary,.fold){transition:none}
+}
+
+/* The chapter/note heading carries the formatted label now; no separate marker gutter. */
+.docs-page .card .meta{padding-inline-start:0}
+
+/* Keep the current note coral even while the pointer rests on it. */
+.docs-page #sidebar #sectionFilters .toc-item.on:is(:hover,:focus-visible){color:var(--bf-toc-active);background:transparent;box-shadow:none}

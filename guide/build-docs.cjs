@@ -7,6 +7,7 @@ const yaml = require('js-yaml')
 const MarkdownIt = require('markdown-it')
 const hljs = require('highlight.js')
 const { markdownIt: noteFormat } = require('./note-format.cjs')
+const { formatChapterNumbers, normalizeScheme } = require('./chapter-numbering.cjs')
 
 process.env.TZ = 'Asia/Shanghai'
 const ROOT = process.cwd()
@@ -116,7 +117,7 @@ function readNotes() {
 }
 
 function readOutline() {
-  if (!fs.existsSync(OUTLINE_FILE)) return []
+  if (!fs.existsSync(OUTLINE_FILE)) return { chapters:[], numbering:'mixed' }
   const raw = fs.readFileSync(OUTLINE_FILE, 'utf8').replace(/^\uFEFF/, '')
   let data
   try {
@@ -126,7 +127,7 @@ function readOutline() {
   }
   const entries = Array.isArray(data.chapters) ? data.chapters : []
   const usedIds = new Set()
-  return entries.map((entry, index) => {
+  const chapters = entries.map((entry, index) => {
     const object = entry && typeof entry === 'object' ? entry : { title: entry }
     const title = String(object.title || object.name || '未命名章节').trim() || '未命名章节'
     const baseId = safeId(object.id) ? object.id : chapterFallbackId(title, index)
@@ -138,11 +139,13 @@ function readOutline() {
     return {
       id,
       title,
+      ...(typeof object.numberOverride==='string'?{numberOverride:object.numberOverride}:{}),
       notes: refs
         .filter(file => typeof file === 'string' && file.trim())
         .map(file => file.trim().replaceAll('\\', '/')),
     }
   })
+  return {chapters,numbering:normalizeScheme(data.numbering)}
 }
 
 function editHref(file) {
@@ -156,7 +159,7 @@ const badgeClass = type => ({
   '阶段总结': 'badge-summary',
 }[type] || 'badge-knowledge')
 
-function makeChapters(notes, outline) {
+function makeChapters(notes, outline, scheme) {
   const byFile = new Map(notes.map(note => [note.file, note]))
   const firstRefs = new Set()
   const chapters = []
@@ -172,22 +175,16 @@ function makeChapters(notes, outline) {
       firstRefs.add(file)
       chapterNotes.push({ ...note, entryId, search: `${item.title} ${note.search}`.toLowerCase() })
     }
-    chapters.push({ id: item.id, title: item.title, notes: chapterNotes })
+    chapters.push({ id: item.id, title: item.title, numberOverride:item.numberOverride, notes: chapterNotes })
   }
-  // Chapter numbers belong to the siblings in each configured path,
-  // not to the flattened list. Readers and the sidebar share these numbers.
-  const numberRoot = { children: new Map() }
-  for (const chapter of chapters) {
-    const parts = chapter.title.split('/').map(part => part.trim()).filter(Boolean)
-    if (!parts.length) parts.push(chapter.title)
-    let node = numberRoot
-    for (const part of parts) {
-      if (!node.children.has(part)) node.children.set(part, { no: node.children.size + 1, children: new Map() })
-      node = node.children.get(part)
+  const presentation=formatChapterNumbers(chapters,scheme)
+  for(const chapter of chapters){
+    const info=presentation.get(chapter.id)
+    chapter.displayTitle=info.label;chapter.displayPath=info.displayPath;chapter.lineage=info.lineage
+    for(const note of chapter.notes){
+      note.displayTitle=info.notes.get(note.file)?.label||note.title
+      note.search=(note.search+' '+chapter.displayPath+' '+note.displayTitle).toLowerCase()
     }
-    chapter.no = node.no
-    chapter.number = String(chapter.no)
-    chapter.notes.forEach((note, noteIndex) => { note.no = noteIndex + 1 })
   }
   return chapters
 }
@@ -213,13 +210,13 @@ function sidebarHtml(chapters, tags) {
       <div class="gt">章节 <small>点击筛选</small></div>
       <div class="sec-list" id="sectionFilters">
         <button class="sec-all" id="allSections" type="button" aria-pressed="true"><span>全部章节</span><i id="allCount">${new Set(chapters.flatMap(chapter => chapter.notes.map(note => note.id))).size}</i></button>
-        ${chapters.map(chapter => `<div class="toc-chapter" data-sec="${escapeHtml(chapter.id)}">
+        ${chapters.map(chapter => `<div class="toc-chapter" data-sec="${escapeHtml(chapter.id)}" data-path="${escapeHtml(chapter.title)}" data-lineage="${escapeHtml(JSON.stringify(chapter.lineage))}">
           <div class="toc-row">
-            <button class="toc-chapter-btn" type="button" data-sec="${escapeHtml(chapter.id)}" aria-pressed="false"><span class="sn">${chapter.no}.</span><span class="st">${escapeHtml(chapter.title)}</span><i class="cnt">${chapter.notes.length}</i></button>
+            <button class="toc-chapter-btn" type="button" data-sec="${escapeHtml(chapter.id)}" aria-pressed="false"><span class="st">${escapeHtml(chapter.displayTitle)}</span><i class="cnt">${chapter.notes.length}</i></button>
             <button class="fold-btn" type="button" data-fold="${escapeHtml(chapter.id)}" aria-label="展开 ${escapeHtml(chapter.title)}" aria-expanded="false" aria-controls="sub-${escapeHtml(chapter.id)}"><span class="fold">▸</span></button>
           </div>
           <div class="toc-sub" id="sub-${escapeHtml(chapter.id)}" data-sub="${escapeHtml(chapter.id)}" hidden>
-            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.entryId}" href="?sec=${encodeURIComponent(chapter.id)}#${note.id}"><span class="in">${note.no}</span><span>${escapeHtml(note.title)}</span></a>`).join('\n            ')}
+            ${chapter.notes.map(note => `<a class="toc-item" data-entry="${note.entryId}" href="?sec=${encodeURIComponent(chapter.id)}#${note.id}"><span>${escapeHtml(note.displayTitle)}</span></a>`).join('\n            ')}
           </div>
         </div>`).join('\n        ')}
       </div>
@@ -246,11 +243,10 @@ function sidebarHtml(chapters, tags) {
 
 function cardsHtml(chapters) {
   return chapters.filter(chapter=>chapter.notes.length).map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
-    <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
+    <div class="chapter-title"><h2>${escapeHtml(chapter.displayPath)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
     ${chapter.notes.map(note => `<article class="card${note.type === '知识点笔记' ? ' knowledge-note' : ''}" data-file="${escapeHtml(note.file)}" id="${note.entryId}" data-note="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
       <header class="card-head">
-        <span class="card-no">${note.no}</span>
-        <h3>${escapeHtml(note.title)}</h3>
+        <h3>${escapeHtml(note.displayTitle)}</h3>
         <a class="edit-link" href="${escapeHtml(editHref(note.file))}" title="编辑这篇笔记">编辑</a>
         ${!note.file.includes('/') ? `<a class="edit-link note-delete" href="${escapeHtml(editHref(note.file))}&amp;delete=1" title="删除这条笔记">删除</a>` : ''}
       </header>
@@ -389,7 +385,7 @@ ${pageHead('写作与归档 · 学习手册', '学习手册的写作、发布与
 function main() {
   const eligibleNotes = readNotes()
   const outline = readOutline()
-  const chapters = makeChapters(eligibleNotes, outline)
+  const chapters = makeChapters(eligibleNotes, outline.chapters, outline.numbering)
   const notes = [...new Map(chapters.flatMap(chapter => chapter.notes.map(note => [note.id, note]))).values()]
   const tags = makeTags(notes)
   const css = fs.readFileSync(path.join(ASSET_DIR, 'knowledge.css'))
@@ -402,7 +398,7 @@ function main() {
   fs.writeFileSync(path.join(OUT_DIR, 'knowledge.js'), js)
   fs.writeFileSync(path.join(OUT_DIR, 'index.html'), indexHtml(notes, chapters, tags, version))
   fs.writeFileSync(path.join(OUT_DIR, 'writing.html'), writingHtml(version))
-  console.log(`docs: ${notes.length} notes, ${chapters.length} chapters (${eligibleNotes.length} eligible, ${outline.length} outline chapters) -> public/docs/`)
+  console.log(`docs: ${notes.length} notes, ${chapters.length} chapters (${eligibleNotes.length} eligible, ${outline.chapters.length} outline chapters) -> public/docs/`)
 }
 
 main()

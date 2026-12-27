@@ -29,6 +29,7 @@
 <div id="arrangeNotice" hidden></div>
 <div id="arrangeWorkspace" hidden>
 <div class="arrange-find"><label for="arrangeFind">快速找笔记</label><input id="arrangeFind" type="search" placeholder="搜标题、文件名或章节…"><button id="arrangeFindClear" type="button" hidden>清空</button><span id="arrangeFindStatus" role="status"></span></div>
+<div class="arrange-number-settings"><label for="arrangeNumbering">编号规则</label><select id="arrangeNumbering" aria-label="全局编号规则"><option value="mixed">中文大章＋数字小节（默认）</option><option value="decimal">数字层级编号</option><option value="local">每层重新编号</option><option value="manual">手写编号／关闭自动编号</option></select><small id="arrangeNumberHint"></small></div>
 <div id="arrangeChapters"></div>
 <button id="arrangeAdd" type="button" data-action="add-chapter">＋ 新建章节</button>
 <section class="arrange-candidates-section"><div class="arrange-section-head"><h2>未编排</h2><small id="arrangeCandidateCount"></small></div>
@@ -38,6 +39,12 @@
 <div class="arrange-foot"><a href="/docs/" target="_blank" rel="noopener">打开学习手册 ↗</a></div>
 </div>
 </main>
+<dialog id="chapterNumberDialog" aria-labelledby="chapterNumberTitle">
+ <header class="place-head"><h2 id="chapterNumberTitle">自定义章节编号</h2><button id="chapterNumberCancel" type="button">关闭</button></header>
+ <p id="chapterNumberTitleText"></p><label for="chapterNumberInput">自定义编号</label><input id="chapterNumberInput" placeholder="例如 3、3.2、三、" maxlength="35" autocomplete="off">
+ <p id="chapterNumberStatus" role="status"></p><p class="arrange-hint">自定义数字路径会被子章节继承；「不编号」只隐藏本章自动编号。</p>
+ <div class="place-actions"><button id="chapterNumberInherit" type="button">继承全局</button><button id="chapterNumberNone" type="button">不编号</button><button id="chapterNumberCustom" class="main" type="button">应用自定义</button></div>
+</dialog>
 <dialog id="chapterMoveDialog" aria-labelledby="chapterMoveTitle">
  <header class="place-head"><h2 id="chapterMoveTitle">移动章节</h2><button id="chapterMoveCancel" type="button">关闭</button></header>
  <p id="chapterMoveLabel"></p><label for="chapterParent">目标父章节</label>
