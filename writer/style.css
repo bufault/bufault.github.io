@@ -229,3 +229,26 @@ body.arranging #deleteCurrent{display:none}
 #chapterNumberDialog #chapterNumberInput{width:100%;margin-block:.35rem .5rem}
 #chapterNumberDialog .place-actions{gap:6px}
 @media(max-width:600px){.arrange-number-settings small{flex-basis:100%}.arrange-number-settings select{max-width:calc(100% - 70px)}.arrange-chapter-head .chapter-number{font-size:11px;padding-inline:4px}}
+
+/* Browser-local document import. Keep the familiar quiet writer panel and compact mobile layout. */
+#importDialog{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:1rem;width:min(760px,calc(100vw - 24px));max-height:90dvh;overflow:auto}
+#importDialog::backdrop{background:#0007}
+#importDialog h2{margin:0;font-size:1.15rem}
+#importDialog .import-description,#importDialog .import-muted,#importStatus{color:var(--muted);font-size:.85rem;line-height:1.65;margin:.6rem 0;overflow-wrap:anywhere}
+#importDialog #importStatus.error{color:var(--note-red,#ad3c4a)}
+.import-drop{display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;padding:.85rem;border:1px dashed var(--line);border-radius:10px;background:var(--bg)}
+.import-drop.dragging{outline:2px solid var(--rose);outline-offset:-2px}
+.import-drop label{font-weight:600;font-size:.9rem}
+.import-drop input{width:100%;font-size:.85rem;padding:3px;background:transparent}
+.import-drop small{color:var(--muted);font-size:.78rem}
+.import-details{display:grid;grid-template-columns:5.5rem minmax(0,1fr);align-items:center;gap:8px;margin-top:.8rem}
+.import-details label{font-size:.85rem;color:var(--muted)}
+.import-details input,.import-details select{width:100%;background:var(--bg);color:var(--ink)}
+.import-preview-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:.8rem 0 .3rem}
+.import-rendered,#importMarkdown{height:clamp(210px,36vh,440px);overflow:auto;width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);overflow-wrap:anywhere;overscroll-behavior:contain}
+.import-rendered pre{overflow:auto}
+.import-image-placeholder{display:inline-block;padding:.3em .5em;border:1px dashed var(--line);border-radius:4px;color:var(--muted);font-size:.82em}
+.import-link-placeholder{color:var(--rose);text-decoration:underline}
+#importMarkdown{resize:vertical;line-height:1.55;font-family:ui-monospace,Consolas,monospace}
+.import-actions{margin-top:.8rem;flex-wrap:wrap}
+@media(max-width:600px){#importDialog{padding:.8rem}.import-details{grid-template-columns:4.7rem minmax(0,1fr)}.import-actions button{flex:1 1 auto}}

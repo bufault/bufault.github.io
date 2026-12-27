@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'; frame-src 'none'">
 <title>笔记工坊 · bufault</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="/editorial.css"><script src="/appearance-boot.js"></script><script defer src="/inner-appearance.js"></script><script defer src="./app.js"></script></head>
-<body class="bf-writer"><header><a href="/docs/" target="_top"><img src="/images/avatar.jpg" alt="">返回阅读</a><button id="files">笔记库</button><button id="focusMode" aria-pressed="false">专注</button><button id="new">新建</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button id="deleteCurrent" class="note-delete" type="button">删除笔记</button><button class="main" id="publish">公开发布</button></header>
+<body class="bf-writer"><header><a href="/docs/" target="_top"><img src="/images/avatar.jpg" alt="">返回阅读</a><button id="files">笔记库</button><button id="focusMode" aria-pressed="false">专注</button><button id="new">新建</button><button id="importDocument" type="button" aria-haspopup="dialog">导入文档</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button id="deleteCurrent" class="note-delete" type="button">删除笔记</button><button class="main" id="publish">公开发布</button></header>
 <div id="studio">
 <aside id="shelf" aria-label="本机笔记">
 <div class="shelf-top"><strong>我的笔记</strong><button id="collapse" aria-label="收起笔记侧栏">收起</button></div>
@@ -39,6 +39,26 @@
 <div class="arrange-foot"><a href="/docs/" target="_blank" rel="noopener">打开学习手册 ↗</a></div>
 </div>
 </main>
+<dialog id="importDialog" aria-labelledby="importHeading">
+ <header class="place-head"><h2 id="importHeading">导入文档</h2><button id="importClose" type="button">关闭</button></header>
+ <p class="import-description">将文件转换为一篇可编辑的 Markdown 笔记，仅在本机浏览器处理。导入会新建笔记，不覆盖正在写的草稿。旧版 .doc 请另存为 .docx。</p>
+ <div class="import-drop" id="importDrop"><label for="importFile">拖入文档，或选择本机文件</label>
+ <input type="file" id="importFile" accept=".docx,.doc,.pdf,.md,.markdown,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain">
+ <small>Word（.docx）、PDF、Markdown、TXT · 单文件 25 MB 以内</small></div>
+ <p id="importStatus" role="status" aria-live="polite"></p>
+ <section id="importResult" hidden>
+  <div class="import-details"><label for="importTitle">笔记标题</label><input id="importTitle">
+   <label for="importKind">笔记类型</label><select id="importKind"><option>知识点笔记</option><option>错题记录</option><option>阶段总结</option></select>
+   <label for="importChapter">放入章节</label><select id="importChapter"><option value="">稍后发布时选择</option></select>
+   <label for="importNewChapter" id="importNewLabel" hidden>新章节名称</label><input id="importNewChapter" placeholder="例如 Java / 基础语法" hidden>
+  </div>
+  <p class="import-muted" id="importTargetHint">章节选择将随本机草稿保存，只有确认公开发布后才会进入网站目录。</p>
+  <div class="import-preview-head"><strong>转换预览</strong><button type="button" id="importToggle" aria-pressed="false">编辑 Markdown</button></div>
+  <div id="importRendered" class="markdown import-rendered" aria-label="导入预览"></div>
+  <textarea id="importMarkdown" aria-label="导入 Markdown 源文" spellcheck="false" hidden></textarea>
+  <div class="place-actions import-actions"><button id="importSave" class="main" type="button">保存为新笔记</button><button id="importPublish" type="button">保存并打开发布确认</button></div>
+ </section>
+</dialog>
 <dialog id="chapterNumberDialog" aria-labelledby="chapterNumberTitle">
  <header class="place-head"><h2 id="chapterNumberTitle">自定义章节编号</h2><button id="chapterNumberCancel" type="button">关闭</button></header>
  <p id="chapterNumberTitleText"></p><label for="chapterNumberInput">自定义编号</label><input id="chapterNumberInput" placeholder="例如 3、3.2、三、" maxlength="35" autocomplete="off">

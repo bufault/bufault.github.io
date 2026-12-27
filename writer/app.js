@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it'
 import {markdownIt as noteFormat,colors as noteColors} from '../guide/note-format.cjs'
 import {load,dump,JSON_SCHEMA} from 'js-yaml'
 import Sortable from 'sortablejs'
+import {convertDocument} from './document-import.js'
 import {normalizeScheme,formatChapterNumbers,bareNumber,titleNumber} from '../guide/chapter-numbering.cjs'
 const embedded=window.parent!==window&&new URLSearchParams(location.search).has('embedded')
 const notifyDesk=(kind,file)=>{if(embedded)parent.postMessage({kind,file},location.origin)}
@@ -53,7 +54,7 @@ function preview(){
  clearTimeout(previewTimer)
  const title=document.createElement('h1')
  title.textContent=$('title').value||'未命名笔记'
- $('view').innerHTML=md.render($('body').value)
+ $('view').innerHTML=((note?.importLocal||note?.importedDocument)?localImportMd:md).render($('body').value)
  $('view').prepend(title)
  for(const img of $('view').querySelectorAll('img')){
   const url=img.getAttribute('src')
@@ -68,7 +69,7 @@ function save(force=false){
  if(!changed&&!force&&!failed)return true
  for(const f of fields)note[f]=$(f).value
  if(changed){note.modified=Date.now();note.pending=true}
- if(note.pending&&!note.conflicted&&$('auto').checked&&note.title?.trim())note.queued=true
+ if(note.pending&&!note.conflicted&&!note.importLocal&&$('auto').checked&&note.title?.trim())note.queued=true
  else delete note.queued
  try{
   const prior=localStorage.getItem(prefix+note.id),conflict=prior!==previousRaw
@@ -125,6 +126,98 @@ function cursor(){
  try{localStorage.setItem('bf.cursor.'+note.id,JSON.stringify({at:$('body').selectionStart,top:$('body').scrollTop}))}catch{}
 }
 for(const event of ['keyup','click','blur','scroll'])$('body').addEventListener(event,cursor)
+
+let importSession=0,importRead=0,importData=null,importChapters=[]
+const importPreviewMd=new MarkdownIt({html:false}).use(noteFormat)
+const localImportMd=new MarkdownIt({html:false}).use(noteFormat)
+const imagePlaceholder=(tokens,i)=>'<span class="import-image-placeholder">图片链接已保留 · '+esc(tokens[i].content||tokens[i].attrGet('alt')||'插图')+'</span>'
+importPreviewMd.renderer.rules.image=imagePlaceholder
+importPreviewMd.renderer.rules.link_open=()=>'<span class="import-link-placeholder">'
+importPreviewMd.renderer.rules.link_close=()=>'</span>'
+const localImageRule=localImportMd.renderer.rules.image
+localImportMd.renderer.rules.image=(tokens,i,options,env,self)=>{
+ const src=tokens[i].attrGet('src')||''
+ return /^\/images\/notes\/[a-f0-9]{64}\.webp$/.test(src)?(localImageRule?localImageRule(tokens,i,options,env,self):self.renderToken(tokens,i,options)):imagePlaceholder(tokens,i)
+}
+const importStatus=(text,error=false)=>{$('importStatus').textContent=text;$('importStatus').classList.toggle('error',error)}
+function fillImportChapters(chapters){
+ const selected=$('importChapter').value
+ importChapters=chapters.filter(c=>c.id&&c.title)
+ $('importChapter').replaceChildren(new Option('稍后发布时选择',''),...importChapters.map(c=>new Option(c.title,c.id)),new Option('＋ 新建章节（发布时）','__new__'))
+ if(Array.from($('importChapter').options).some(o=>o.value===selected))$('importChapter').value=selected
+ syncImportChapter()
+}
+function syncImportChapter(){
+ const custom=$('importChapter').value==='__new__'
+ $('importNewChapter').hidden=$('importNewLabel').hidden=!custom
+}
+async function openDocumentImport(){
+ if(busy||$('box').open||$('chapterNumberDialog').open||$('chapterMoveDialog').open||$('placeDialog').open)return status('请先完成当前操作，再导入文档')
+ const session=++importSession;importRead++;importData=null
+ $('importFile').value='';$('importTitle').value='';$('importMarkdown').value='';$('importNewChapter').value='';$('importKind').value='知识点笔记'
+ $('importResult').hidden=true;$('importChapter').value='';importStatus('请选择文件。转换过程不会上传原文。');
+ let chapters=[]
+ if(embedded)try{chapters=[...parent.document.querySelectorAll('.toc-chapter[data-sec][data-path]')].map(el=>({id:el.dataset.sec,title:el.dataset.path}))}catch{}
+ fillImportChapters(chapters);$('importChapter').value='';syncImportChapter();
+ $('importDialog').showModal()
+ if(token)try{const outline=await readArrangeOutline();if(session===importSession&&$('importDialog').open)fillImportChapters(outline.chapters)}catch{}
+}
+function renderImportPreview(){
+ if(!importData)return
+ $('importRendered').innerHTML=importPreviewMd.render($('importMarkdown').value)
+}
+async function readImportFile(file){
+ if(!file||!$('importDialog').open)return
+ const session=importSession,read=++importRead;importData=null;$('importResult').hidden=true;
+ const valid=()=>session===importSession&&read===importRead&&$('importDialog').open
+ try{
+  const result=await convertDocument(file,text=>{if(valid())importStatus(text)})
+  if(!valid())return
+  importData=result;$('importTitle').value=result.title;$('importMarkdown').value=result.body;
+  $('importRendered').hidden=false;$('importMarkdown').hidden=true;$('importToggle').textContent='编辑 Markdown';$('importToggle').setAttribute('aria-pressed','false')
+  $('importResult').hidden=false;renderImportPreview()
+  const labels={docx:'Word',pdf:'PDF',markdown:'Markdown',txt:'TXT'}
+  importStatus('已识别 '+labels[result.format]+' · '+result.lines+' 行 · '+Math.ceil(result.byteLength/1024)+' KB。'+(result.warnings.length?' '+result.warnings.join(' '):'')+' 图片链接原样保留；导入预览不加载外链图片。')
+ }catch(e){if(valid())importStatus('导入失败：'+(e.message||'文件无法读取')+'。原草稿未更改。',true)}
+}
+function saveImported(preparePublish=false){
+ if(!importData)return
+ const title=$('importTitle').value.trim(),body=$('importMarkdown').value
+ if(!title||!body.trim())return importStatus('请填写标题和正文。',true)
+ if(title.length>4096)return importStatus('标题过长，请缩短标题；正文不会截断。',true)
+ if(new TextEncoder().encode(body).length>900000)return importStatus('正文超过单篇笔记上限，请拆分后再导入；不会截断。',true)
+ const selection=$('importChapter').value,custom=$('importNewChapter').value.trim()
+ if(selection==='__new__'&&!custom)return importStatus('请输入新章节名称。',true)
+ if(!save())return importStatus('当前草稿尚未保存成功，请先处理后重试。',true)
+ const newId=id(),created={id:newId,file:'note-'+newId+'.md',title,kind:$('importKind').value,tags:'',body,modified:Date.now(),pending:true,importLocal:true,importedDocument:true,origin:'文档导入'}
+ if(selection==='__new__')created.importTargetTitle=custom
+ else if(selection)created.importTargetId=selection
+ try{
+  if(localStorage.getItem(prefix+created.id))throw Error('本机笔记 ID 冲突，请重试')
+  localStorage.setItem(prefix+created.id,JSON.stringify(created))
+ }catch(e){return importStatus('本机空间不足或无法保存。当前草稿和导入预览均保留，清理空间后再试。',true)}
+ $('importDialog').close();if(mode==='arrange')setMode('write')
+ show(created);status('已导入为独立本机笔记 · 未上传 · 可继续编辑后公开发布或存私库')
+ if(preparePublish)$('publish').click()
+}
+$('importDocument').onclick=openDocumentImport
+$('importClose').onclick=()=>$('importDialog').close()
+$('importDialog').addEventListener('close',()=>{importSession++;importRead++;importData=null;$('importRendered').replaceChildren();$('importMarkdown').value=''})
+$('importFile').addEventListener('change',()=>{const f=$('importFile').files[0];$('importFile').value='';readImportFile(f)})
+$('importChapter').addEventListener('change',syncImportChapter)
+$('importToggle').onclick=()=>{
+ const edit=$('importMarkdown').hidden
+ $('importMarkdown').hidden=!edit;$('importRendered').hidden=edit
+ $('importToggle').textContent=edit?'查看预览':'编辑 Markdown';$('importToggle').setAttribute('aria-pressed',String(edit))
+ if(!edit)renderImportPreview()
+}
+$('importSave').onclick=()=>saveImported(false)
+$('importPublish').onclick=()=>saveImported(true)
+const importDrop=$('importDrop')
+for(const event of ['dragenter','dragover'])importDrop.addEventListener(event,e=>{e.preventDefault();importDrop.classList.add('dragging')})
+importDrop.addEventListener('dragleave',e=>{if(!importDrop.contains(e.relatedTarget))importDrop.classList.remove('dragging')})
+importDrop.addEventListener('drop',e=>{e.preventDefault();importDrop.classList.remove('dragging');const files=e.dataTransfer.files;if(files.length!==1)return importStatus('请一次导入一个文档。',true);readImportFile(files[0])})
+
 function modal(section,name){
  for(const s of ['settings','library','fallback','release'])$(s).hidden=s!==section
  $('caption').textContent=name;$('msg').textContent=''
@@ -669,7 +762,7 @@ async function drainBackups(){
  draining=true
  try{
   for(const draft of entries()){
-   if(!draft.pending||draft.conflicted||!draft.queued||draft.deleted||draft.id===note.id)continue
+   if(!draft.pending||draft.conflicted||draft.importLocal||!draft.queued||draft.deleted||draft.id===note.id)continue
    if(busy||!token||!$('auto').checked)break
    busy=true
    try{
@@ -694,7 +787,7 @@ async function drainBackups(){
 function queueBackup(){
  if($('auto').checked&&token&&!draining){clearTimeout(drainTimer);drainTimer=setTimeout(drainBackups,500)}
  clearTimeout(autoTimer)
- if(!$('auto').checked||note.conflicted||!note.pending||!note.title?.trim()||!token)return
+ if(!$('auto').checked||note.conflicted||note.importLocal||!note.pending||!note.title?.trim()||!token)return
  autoTimer=setTimeout(()=>{
   if(!navigator.onLine){status('离线 · 已暂停自动备份');return}
   if(busy||$('box').open||mode!=='write'){queueBackup();return}
@@ -736,13 +829,14 @@ async function pushDraft(){
  }
  if(owner!==note)return
  Object.assign(note,result)
+ delete note.importLocal
  note.pending=original!==signature()
  scheduleShelf()
  if(save(true))status(note.pending?'旧版已备份 · 新修改待同步':'已同步到私有仓库')
  if(note.pending)queueBackup()
 }
 async function uploadDraft(sent){
- delete sent.queued
+ delete sent.queued;delete sent.importLocal
  await privateRepo()
  const name=sent.cloudName||'draft-'+sent.id+'.json'
  if(!/^draft-[a-z0-9-]+\.json$/.test(name))throw Error('草稿名无效')
@@ -783,11 +877,11 @@ $('publish').onclick=run(async()=>{
  const choices=$('publishChapters')
  choices.replaceChildren(...outline.chapters.map(c=>{
   const choice=document.createElement('label'),checkbox=document.createElement('input')
-  checkbox.type='checkbox';checkbox.value=c.id;checkbox.checked=c.notes.includes(note.file)
+  checkbox.type='checkbox';checkbox.value=c.id;checkbox.checked=c.notes.includes(note.file)||c.id===note.importTargetId
   choice.append(checkbox,document.createTextNode(' '+c.title));return choice
  }))
  $('chapter').hidden=ordinary
- $('chapterTitle').value=outline.chapters.length?'':'待整理'
+ $('chapterTitle').value=note.importTargetTitle||(outline.chapters.length?'':'待整理')
  $('summary').textContent='《'+note.title+'》及正文图片将公开到'+(ordinary?'博客，不收录到手册。':'学习手册，不进入博客文章列表（网站访客仍可阅读）。可勾选多个已有章节，也可新建一章。')
  modal('release','确认公开发布')
 })
@@ -834,6 +928,7 @@ $('confirmPublish').onclick=run(async()=>{
  const commit=await api(repo,'/git/commits',{message:'Publish '+note.file,tree:result.sha,parents:[base.sha]},'POST')
  await api(repo,'/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
  note.sha=sha;note.meta=parsed.meta;note.pending=true
+ delete note.importLocal;delete note.importTargetId;delete note.importTargetTitle
  if(!arrange.dirty&&arrange.loaded){arrange.loaded=false;arrangeListsReady=false}
  $('box').close()
  if(save(true)){status('已提交 · 等待 GitHub 部署');preview();notifyDesk('submitted')}
@@ -1720,7 +1815,7 @@ function requestDeskMode(next){
  clearTimeout(deskModeTimer)
  const retry=()=>{
   const blocker=$('box').open&&$('settings').hidden
-  if(busy||blocker||$('placeDialog').open||$('chapterMoveDialog').open||$('chapterNumberDialog').open){
+  if(busy||blocker||$('placeDialog').open||$('chapterMoveDialog').open||$('chapterNumberDialog').open||$('importDialog').open){
    status('当前操作完成后自动切换到'+(next==='arrange'?'编排':'写作'))
    deskModeTimer=setTimeout(retry,250);return
   }
@@ -1740,7 +1835,7 @@ if(embedded){
   if(kind!=='command')return
   if(action==='arrange'||action==='write'){requestDeskMode(action);return}
   clearTimeout(deskModeTimer)
-  if(busy||$('box').open||$('placeDialog').open||$('chapterMoveDialog').open||$('chapterNumberDialog').open){status('请先完成当前操作');return}
+  if(busy||$('box').open||$('placeDialog').open||$('chapterMoveDialog').open||$('chapterNumberDialog').open||$('importDialog').open){status('请先完成当前操作');return}
   if(mode==='arrange'){toggleArrangement();if(mode==='arrange')return}
   if(action==='new')$('new').click()
   if((action==='edit'||action==='delete')&&safe(file)&&save()){
