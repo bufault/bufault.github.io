@@ -295,10 +295,10 @@ ${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的
     <input id="searchInput" type="search" placeholder="搜索标题、标签或正文…" aria-label="搜索学习笔记" autocomplete="off" spellcheck="false">
     <button class="search-clear" id="searchClear" type="button" aria-label="清空搜索" hidden>×</button>
   </form>
-  <div class="top-actions">
-    <a class="top-link" href="/write/?view=arrange">编排</a>
+  <div class="top-actions" id="workspaceNav">
+    <a class="top-link" data-workspace-view="arrange" href="/write/?view=arrange">编排</a>
     <a class="top-link guide-link" href="/docs/writing.html">写作指南</a>
-    <a class="top-link write-link" href="/write/">写笔记</a>
+    <a class="top-link write-link" data-workspace-view="write" href="/write/">写笔记</a>
     <button class="icon-btn" id="themeToggle" type="button" aria-label="切换深浅色" title="切换深浅色">${themeIcon}</button>
   </div>
 </header>

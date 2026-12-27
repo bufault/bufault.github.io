@@ -532,6 +532,13 @@
   let readingMode='flow';
   try{if(localStorage.getItem('bf.read-mode')==='tabs')readingMode='tabs'}catch{}
   let current='home',lastRead='home',frame=null,ready=false,request=null,deskView='write'
+  function syncWorkspaceNav(){
+    const active=current==='editor'?deskView:'';
+    for(const link of $$('#workspaceNav [data-workspace-view]')){
+      if(link.dataset.workspaceView===active)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+  }
   const syncReadingMode=()=>{
     for(const button of $$('[data-read-mode]',readerModes))button.setAttribute('aria-pressed',String(button.dataset.readMode===readingMode));
     readerModes.hidden=current==='editor'||current==='submitted';
@@ -576,6 +583,7 @@
     }
     rememberTabs()
     syncReadingMode();
+    syncWorkspaceNav();
     const active=$('.selected',tabs)
     if(active)tabs.scrollLeft=active.offsetLeft-tabs.offsetLeft-30
   }
@@ -692,8 +700,9 @@
   });
 
   function openDesk(action='resume',file='',push=true){
-    if(action==='arrange')deskView='arrange';
-    else if(action!=='resume')deskView='write';
+    // On first load the iframe opens the desired view. For an existing editor,
+    // leave the toolbar on its actual mode until the iframe acknowledges the change.
+    if(!frame&&action!=='resume')deskView=action==='arrange'?'arrange':'write';
     switchTo('editor',push)
     if(!frame){
       frame=document.createElement('iframe')

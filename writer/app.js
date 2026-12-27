@@ -1720,7 +1720,7 @@ function requestDeskMode(next){
  clearTimeout(deskModeTimer)
  const retry=()=>{
   const blocker=$('box').open&&$('settings').hidden
-  if(busy||blocker||$('placeDialog').open||$('chapterMoveDialog').open){
+  if(busy||blocker||$('placeDialog').open||$('chapterMoveDialog').open||$('chapterNumberDialog').open){
    status('当前操作完成后自动切换到'+(next==='arrange'?'编排':'写作'))
    deskModeTimer=setTimeout(retry,250);return
   }
@@ -1740,7 +1740,7 @@ if(embedded){
   if(kind!=='command')return
   if(action==='arrange'||action==='write'){requestDeskMode(action);return}
   clearTimeout(deskModeTimer)
-  if(busy||$('box').open||$('placeDialog').open||$('chapterMoveDialog').open){status('请先完成当前操作');return}
+  if(busy||$('box').open||$('placeDialog').open||$('chapterMoveDialog').open||$('chapterNumberDialog').open){status('请先完成当前操作');return}
   if(mode==='arrange'){toggleArrangement();if(mode==='arrange')return}
   if(action==='new')$('new').click()
   if((action==='edit'||action==='delete')&&safe(file)&&save()){

@@ -1387,3 +1387,21 @@ html:is([data-theme="dark"],[data-bf-vscode],[data-bf-inner-scene]) .docs-page #
 
 /* Keep the current note coral even while the pointer rests on it. */
 .docs-page #sidebar #sectionFilters .toc-item.on:is(:hover,:focus-visible){color:var(--bf-toc-active);background:transparent;box-shadow:none}
+
+/* Author toolbar reflects the mode actually displayed by the embedded writer. */
+.docs-page #workspaceNav a[data-workspace-view]{
+ color:var(--bf-muted);background:transparent;border:1px solid transparent;
+ box-shadow:none;font-weight:500;
+ transition:color 220ms var(--bf-motion-ease,ease-out),background-color 220ms var(--bf-motion-ease,ease-out),border-color 220ms var(--bf-motion-ease,ease-out)
+}
+.docs-page #workspaceNav a[data-workspace-view]:hover{
+ color:var(--bf-ink);background:var(--bf-control-wash,var(--bf-wash));border-color:transparent
+}
+.docs-page #workspaceNav a[data-workspace-view][aria-current="page"]{
+ color:var(--bf-ink);background:var(--bf-control-wash,var(--bf-wash));
+ border-color:var(--bf-control-edge,var(--bf-seam,var(--bf-line)));font-weight:650;box-shadow:none
+}
+.docs-page #workspaceNav a[data-workspace-view]:focus-visible{
+ outline:2px solid var(--bf-glass-focus,var(--bf-accent));outline-offset:2px
+}
+@media(prefers-reduced-motion:reduce){.docs-page #workspaceNav a[data-workspace-view]{transition:none}}
