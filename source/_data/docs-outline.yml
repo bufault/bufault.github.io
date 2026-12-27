@@ -1,3 +1,5 @@
-# 学习手册章节目录。由笔记工坊的「编排」维护。
-# 章节顺序、章节标题、每章包含的笔记及顺序，以本文件为准。
-chapters: []
+chapters:
+  - title: 待整理
+    id: ch-my5e3vc89nsw
+    notes:
+      - note-1798346668602-9vkd2a6.md
