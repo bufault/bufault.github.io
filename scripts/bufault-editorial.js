@@ -15,8 +15,9 @@ const snippets = (post, limit) => {
   return escape(words.length > limit ? words.slice(0, limit).trimEnd() + '…' : words)
 }
 const href = post => '/' + String(post.path).replace(/^\/+/, '')
+const studyGroups = new Set(['知识点笔记','错题记录','阶段总结'])
 const posts = () => hexo.locals.get('posts').sort('-date').toArray().filter(p =>
-  p.published !== false && p.date?.valueOf() <= Date.now() && /^\d{4}\//.test(p.path || ''))
+  !(p.categories?.toArray?.() || []).some(c => studyGroups.has(c.name)) && p.published !== false && p.date?.valueOf() <= Date.now() && /^\d{4}\//.test(p.path || ''))
 function configuredSources() {
   const settings = hexo.locals.get('data')?.['home-background'] || {}
   const mediaPath = (raw, allowed) => {

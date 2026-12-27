@@ -6,6 +6,7 @@ const crypto = require('node:crypto')
 const yaml = require('js-yaml')
 const MarkdownIt = require('markdown-it')
 const hljs = require('highlight.js')
+const { markdownIt: noteFormat } = require('./note-format.cjs')
 
 process.env.TZ = 'Asia/Shanghai'
 const ROOT = process.cwd()
@@ -38,6 +39,8 @@ const markdown = new MarkdownIt({
     return markdown.utils.escapeHtml(code)
   },
 })
+
+markdown.use(noteFormat)
 
 const defaultLinkOpen = markdown.renderer.rules.link_open || ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options))
 markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
@@ -235,11 +238,12 @@ function sidebarHtml(chapters, tags) {
 function cardsHtml(chapters) {
   return chapters.map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
     <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
-    ${chapter.notes.map(note => `<article class="card" data-file="${escapeHtml(note.file)}" id="${note.entryId}" data-note="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
+    ${chapter.notes.map(note => `<article class="card${note.type === '知识点笔记' ? ' knowledge-note' : ''}" data-file="${escapeHtml(note.file)}" id="${note.entryId}" data-note="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
       <header class="card-head">
         <span class="card-no">${note.no}</span>
         <h3>${escapeHtml(note.title)}</h3>
         <a class="edit-link" href="${escapeHtml(editHref(note.file))}" title="编辑这篇笔记">编辑</a>
+        ${!note.file.includes('/') ? `<a class="edit-link note-delete" href="${escapeHtml(editHref(note.file))}&amp;delete=1" title="删除这条笔记">删除</a>` : ''}
       </header>
       <div class="meta">
         <span class="badge ${badgeClass(note.type)}">${escapeHtml(note.type)}</span>
@@ -319,7 +323,7 @@ ${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的
       <div class="doc-meta">
         <div class="stat" aria-live="polite">当前显示 <b id="cnt">${total}</b> 条，共 <span id="tot">${total}</span> 条</div>
         <div class="doc-links">
-          <a href="/write/">＋ 写一篇学习笔记</a>
+          <a href="/write/">＋ 记一个知识点</a>
           <a href="/docs/writing.html">写作与编辑说明 →</a>
         </div>
       </div>
@@ -337,10 +341,10 @@ ${pageHead('笔记工作台 · bufault', 'bufault 的学习手册，把学过的
       </footer>
     </div>
     <aside id="noteOutline" aria-label="当前笔记大纲" hidden>
-      <div class="note-outline-label">本篇大纲</div>
+      <div class="note-outline-label">当前笔记大纲</div>
       <p id="noteOutlineTitle"></p>
       <progress id="noteProgress" max="100" value="0" aria-label="当前笔记浏览进度"></progress>
-      <nav id="noteOutlineList" aria-label="本篇小节"></nav>
+      <nav id="noteOutlineList" aria-label="当前笔记小节"></nav>
     </aside>
     </div>
   </main>

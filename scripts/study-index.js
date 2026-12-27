@@ -4,6 +4,16 @@ const groups = [
   ['阶段总结','flag','回看这一阶段，定下下一步']
 ]
 const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+function knowledgeHref(post) {
+  const file = String(post.source || '').replaceAll('\\\\','/').replace(/^_posts\//,'')
+  const chapters = hexo.locals.get('data')?.['docs-outline']?.chapters || []
+  if (chapters.some(chapter => Array.isArray(chapter.notes) && chapter.notes.includes(file))) {
+    const anchor = 'note-' + require('node:crypto').createHash('sha1').update(file).digest('hex').slice(0,10)
+    return hexo.config.root + 'docs/#' + anchor
+  }
+  // A not-yet-arranged public note retains its original URL.
+  return hexo.config.root + post.path
+}
 const studyVersion = require('node:crypto').createHash('sha1').update(require('node:fs').readFileSync(require('node:path').join(hexo.base_dir, 'source/study.js'))).digest('hex').slice(0, 8)
 hexo.extend.injector.register('head_end',`<link rel="stylesheet" href="/study.css"><script src="/study.js?v=${studyVersion}" defer></script>`)
 hexo.extend.filter.register('after_render:html', html => {
@@ -13,7 +23,7 @@ hexo.extend.filter.register('after_render:html', html => {
   const blocks = groups.map(([name,icon,help])=>{
     const rows = posts.filter(p=>p.categories.toArray().some(c=>c.name===name)).map(p=>{
       const tags=p.tags.toArray().map(t=>'<span>#'+esc(t.name)+'</span>').join(' ')
-      return '<a class="study-row" href="'+esc(hexo.config.root+p.path)+'"><time>'+p.date.format('YYYY-MM-DD')+'</time><strong>'+esc(p.title)+'</strong><div>'+tags+'</div></a>'
+      return '<a class="study-row" href="'+esc(knowledgeHref(p))+'"><time>'+p.date.format('YYYY-MM-DD')+'</time><strong>'+esc(p.title)+'</strong><div>'+tags+'</div></a>'
     })
     return '<details open><summary><i aria-hidden="true" class="fa-solid fa-'+icon+'"></i><b>'+name+'</b><small>'+rows.length+' 篇</small></summary>'+ (rows.join('') || '<div class="study-empty">'+help+' · 暂无笔记</div>')+'</details>'
   })

@@ -152,3 +152,33 @@ body.embedded.focused #recent{display:none}
 
 #arrangeMain{max-width:1050px;margin-inline:auto}
 #arrangeStatus:not(:empty){min-height:1.65rem}
+
+/* Lightweight composer only when writing a knowledge-point note. */
+.note-hint{margin:0 0 10px;color:var(--muted);font-size:.82rem;line-height:1.5}
+.bf-writer.quick-knowledge .meta{padding-block:13px}
+.bf-writer.quick-knowledge #body,.bf-writer.quick-knowledge #view{padding-block:16px}
+.bf-writer.quick-knowledge #body{font-size:14px;line-height:1.75}
+
+#textColor{width:auto;max-width:8.5rem;flex-shrink:0;cursor:pointer}
+#highlight .bf-note-mark{padding-inline:.3em}
+#highlight:hover .bf-note-mark{filter:brightness(1.08)}
+#textColor:focus-visible,#highlight:focus-visible{outline:2px solid var(--rose);outline-offset:1px}
+
+.note-delete{color:var(--note-red,#ad3c4a)!important}
+.note-delete:hover{background:color-mix(in srgb,var(--note-red,#ad3c4a) 12%,transparent)}
+body.arranging #deleteCurrent{display:none}
+.arrange-chapter[data-depth]{--chapter-indent:0px;margin-inline-start:var(--chapter-indent)}
+.arrange-chapter[data-depth="1"]{--chapter-indent:12px}
+.arrange-chapter[data-depth="2"]{--chapter-indent:24px}
+.arrange-chapter[data-depth="3"]{--chapter-indent:36px}
+.arrange-chapter[data-depth="4"]{--chapter-indent:48px}
+.arrange-chapter[data-depth="5"]{--chapter-indent:60px}
+.arrange-chapter[data-depth="6"]{--chapter-indent:72px}
+.arrange-chapter[data-depth="7"]{--chapter-indent:84px}
+.arrange-chapter[data-depth="8"]{--chapter-indent:96px}
+.arrange-chapter:not([data-depth="0"]){border-inline-start:2px solid var(--line)}
+#chapterMoveDialog select{margin-block:.5rem}
+@media(max-width:600px){
+ .arrange-chapter[data-depth]{margin-inline-start:calc(var(--chapter-indent) * .32)}
+ .arrange-chapter-actions{flex-wrap:wrap}
+}

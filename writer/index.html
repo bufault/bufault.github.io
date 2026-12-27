@@ -3,7 +3,7 @@
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>笔记工坊 · bufault</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="/editorial.css"><script src="/appearance-boot.js"></script><script defer src="/inner-appearance.js"></script><script defer src="./app.js"></script></head>
-<body class="bf-writer"><header><a href="/docs/" target="_top"><img src="/images/avatar.jpg" alt="">返回阅读</a><button id="files">笔记库</button><button id="focusMode" aria-pressed="false">专注</button><button id="new">新建</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button class="main" id="publish">公开发布</button></header>
+<body class="bf-writer"><header><a href="/docs/" target="_top"><img src="/images/avatar.jpg" alt="">返回阅读</a><button id="files">笔记库</button><button id="focusMode" aria-pressed="false">专注</button><button id="new">新建</button><button id="modeSwitch">编排</button><button id="auth">连接 GitHub</button><button id="deleteCurrent" class="note-delete" type="button">删除笔记</button><button class="main" id="publish">公开发布</button></header>
 <div id="studio">
 <aside id="shelf" aria-label="本机笔记">
 <div class="shelf-top"><strong>我的笔记</strong><button id="collapse" aria-label="收起笔记侧栏">收起</button></div>
@@ -13,16 +13,17 @@
 <button id="manage">管理草稿与历史</button>
 </aside>
 <main id="editorMain"><section class="meta">
-<input id="title" placeholder="给笔记起个标题" aria-label="标题">
+<input id="title" placeholder="知识点名称，例如：charAt()" aria-label="标题">
+<p id="noteHint" class="note-hint" hidden>记下一个知识点就好：一句话、一个例子或一段代码，不必写成文章。</p>
 <div class="row"><select id="kind" aria-label="类型"><option>知识点笔记</option><option>错题记录</option><option>阶段总结</option><option>普通文章</option></select>
 <input id="tags" placeholder="标签，用逗号分隔" aria-label="标签"></div>
 </section>
-<div class="tools"><button id="expand" aria-label="展开笔记侧栏">笔记侧栏</button><details id="recent"><summary>最近编辑</summary><div id="recentList"></div></details><button id="tpl">模板</button><button id="heading">标题</button><button id="bold">加粗</button><button id="italic">斜体</button><button id="table">表格</button><select id="lang" aria-label="代码语言"><option>java</option><option>cpp</option><option>c</option><option>python</option><option>javascript</option><option>sql</option><option>bash</option><option>text</option></select><button id="code">代码</button><button id="picture">图片</button><input hidden type="file" id="pick" accept="image/jpeg,image/png,image/webp"><button id="switch">预览</button></div>
+<div class="tools"><button id="expand" aria-label="展开笔记侧栏">笔记侧栏</button><details id="recent"><summary>最近编辑</summary><div id="recentList"></div></details><button id="tpl">模板</button><button id="heading">标题</button><button id="bold">加粗</button><button id="inlineCode" hidden>行内代码</button><button id="bulletList" hidden>要点</button><button id="highlight" title="选中文字，添加或取消荧光高亮" hidden><span class="bf-note-mark">高亮</span></button><select id="textColor" aria-label="文字颜色" title="选中文字后选择颜色" hidden><option value="">文字颜色</option><option value="red">红色 · 易错</option><option value="orange">橙色 · 重点</option><option value="green">绿色 · 正解</option><option value="blue">蓝色 · 概念</option><option value="purple">紫色 · 补充</option><option value="clear">清除颜色</option></select><button id="italic">斜体</button><button id="table">表格</button><select id="lang" aria-label="代码语言"><option>java</option><option>cpp</option><option>c</option><option>python</option><option>javascript</option><option>sql</option><option>bash</option><option>text</option></select><button id="code">代码</button><button id="picture">图片</button><input hidden type="file" id="pick" accept="image/jpeg,image/png,image/webp"><button id="switch">预览</button></div>
 <div id="paper"><textarea id="body" spellcheck="false" placeholder="开始写 Markdown，也可以粘贴截图…" aria-label="正文"></textarea><article id="view" aria-label="预览"></article></div>
 <footer><span id="status" role="status"></span><button id="download">下载 .md</button><button id="copy">复制全文</button><label><input id="auto" type="checkbox">自动备份到私库</label><button id="cloud">存到私有仓库</button></footer>
 </main></div>
 <main id="arrangeMain" hidden>
-<div class="arrange-head"><div><h1>目录编排</h1><p class="arrange-sub">可以拖拽排序，也可先搜笔记，再点「放到…」移动、引用或新建章节。所有改动在点「保存编排」前都可撤销。</p></div>
+<div class="arrange-head"><div><h1>目录编排</h1><p class="arrange-sub">可以拖拽排序，也可先搜笔记，再点「放到…」移动、引用或新建章节。可在每章新建子章节或移动整章，编排改动保存前可撤销；删除笔记需确认并立即提交。</p></div>
 <div class="arrange-actions"><button id="arrangeRefresh" type="button" data-action="refresh">刷新</button><button id="arrangeUndo" type="button" data-action="undo" disabled>撤销</button><button class="main" id="arrangeSave" type="button" data-action="save" disabled>保存编排</button></div></div>
 <div id="arrangeStatus" role="status"></div>
 <div id="arrangeNotice" hidden></div>
@@ -37,6 +38,12 @@
 <div class="arrange-foot"><a href="/docs/" target="_blank" rel="noopener">打开学习手册 ↗</a></div>
 </div>
 </main>
+<dialog id="chapterMoveDialog" aria-labelledby="chapterMoveTitle">
+ <header class="place-head"><h2 id="chapterMoveTitle">移动章节</h2><button id="chapterMoveCancel" type="button">关闭</button></header>
+ <p id="chapterMoveLabel"></p><label for="chapterParent">目标父章节</label>
+ <select id="chapterParent" aria-label="选择父章节"></select><p id="chapterMoveMessage" role="status"></p>
+ <div class="place-actions"><button id="chapterMoveConfirm" class="main" type="button">确认移动整章</button></div>
+</dialog>
 <dialog id="placeDialog" aria-labelledby="placeTitle">
  <header class="place-head"><h2 id="placeTitle">放到章节</h2><button id="placeCancel" type="button">关闭</button></header>
  <p id="placeCurrent"></p>

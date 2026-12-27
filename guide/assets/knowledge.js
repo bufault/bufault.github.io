@@ -86,27 +86,36 @@
     });
   }
 
-  // Keep the stored chapter order. Group adjacent paths for display only.
-  const groups=[];
+  // Stable chapter IDs remain independent of display hierarchy. Build a
+  // complete tree, including non-adjacent descendants and parents with notes.
+  const treeRoot={children:new Map(),rows:[]};
   for(const chapter of $$('.toc-chapter')){
     const title=$('.st',chapter);
     const parts=title.textContent.split('/').map(s=>s.trim()).filter(Boolean);
-    if(parts.length<2){groups.length=0;continue}
-    title.textContent=parts.pop();
-    let parent=chapter.parentElement;
-    for(const [i,name] of parts.entries()){
-      if(groups[i]?.name!==name){
-        groups.length=i;
-        const details=document.createElement('details'),summary=document.createElement('summary');
-        summary.textContent=name;details.className='toc-folder';details.open=true;details.append(summary);
-        if(i===0)chapter.before(details);else parent.append(details);
-        groups.push({name,details});
-      }
-      parent=groups[i].details;
+    if(!parts.length)parts.push(title.textContent);
+    let node=treeRoot;
+    for(const name of parts){
+      if(!node.children.has(name))node.children.set(name,{name,children:new Map(),rows:[]});
+      node=node.children.get(name);
     }
-    groups.length=parts.length;
-    parent.append(chapter);
+    node.rows.push(chapter);
   }
+  function mountTree(node,host){
+    for(const child of node.children.values()){
+      let parent=host;
+      if(child.children.size){
+        const folder=document.createElement('details'),summary=document.createElement('summary');
+        folder.className='toc-folder';folder.open=true;summary.textContent=child.name;folder.append(summary);host.append(folder);parent=folder;
+      }
+      for(const row of child.rows){
+        $('.st',row).textContent=child.children.size?'本章笔记':child.name;
+        parent.append(row);
+      }
+      mountTree(child,parent);
+    }
+  }
+  const chapterHost=$('#sectionFilters');
+  if(chapterHost)mountTree(treeRoot,chapterHost);
   const allButton = $('#allSections');
   const allCount = $('#allCount');
   const typeChips = $$('[data-type-filter]');
@@ -146,6 +155,7 @@
   }));
   let renderedCards=[];
   const matchesBase = (card, terms) => {
+    if(card.dataset.deleted==='true')return false;
     if (state.type.size && !state.type.has(card.dataset.type)) return false;
     if (state.tag.size) {
       if (![...state.tag].some(tag => tagsOf.get(card).has(tag))) return false;
@@ -676,6 +686,14 @@
     if(data?.kind==='read'){
       if(window.bfSlide)window.bfSlide(()=>switchTo(lastRead),-1);else switchTo(lastRead);
     }
+    if(data?.kind==='deleted'&&typeof data.file==='string'){
+      for(const card of cards.filter(c=>c.dataset.file===data.file)){
+        card.dataset.deleted='true';
+        const id=keyOf(card);opened.delete(id);positions.delete(id);cardsByNote.delete(id)
+      }
+      applyFilters({syncLocation:false});drawTabs();
+      feedback.textContent='笔记已删除，等待网站更新。';
+    }
     if(data?.kind==='submitted'){
       $('#publishedPreview')?.remove()
       const preview=document.createElement('article'),message=document.createElement('p')
@@ -694,7 +712,7 @@
     if(link.pathname==='/write/'){
       e.preventDefault();e.stopPropagation()
       const args=new URL(link.href).searchParams
-      openDesk(args.has('edit')?'edit':args.get('view')==='arrange'?'arrange':link.classList.contains('write-link')?'resume':'new',args.get('edit')||'')
+      openDesk(args.has('edit')?(args.get('delete')==='1'?'delete':'edit'):args.get('view')==='arrange'?'arrange':link.classList.contains('write-link')?'resume':'new',args.get('edit')||'')
     }else if(link.matches('.brand')){
       e.preventDefault();switchTo('home')
     }
@@ -775,7 +793,7 @@
   window.addEventListener('scroll', scheduleActive, { passive: true });
   window.addEventListener('resize', scheduleActive);
 
-  if(initialPanel==='write'){current='editor';openDesk(initialFile?'edit':params.get('view')==='arrange'?'arrange':'resume',initialFile||'')}
+  if(initialPanel==='write'){current='editor';openDesk(initialFile?(params.get('delete')==='1'?'delete':'edit'):params.get('view')==='arrange'?'arrange':'resume',initialFile||'')}
   else if(history.state?.panel==='editor')openDesk()
   else if(readingMode==='flow'&&cardsByNote.has(first)){drawTabs();jumpInFlow(first,{chapter:state.sec,push:false,behavior:'instant',section:firstSection});}
   else {switchTo(cardsByNote.has(first)?first:'home',false);if(firstSection&&cardsByNote.has(first))jumpToHeading(findCard(first,state.sec),firstSection,false,'instant');}

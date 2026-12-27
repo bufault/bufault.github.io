@@ -1,17 +1,18 @@
 import MarkdownIt from 'markdown-it'
+import {markdownIt as noteFormat,colors as noteColors} from '../guide/note-format.cjs'
 import {load,dump,JSON_SCHEMA} from 'js-yaml'
 import Sortable from 'sortablejs'
 const embedded=window.parent!==window&&new URLSearchParams(location.search).has('embedded')
-const notifyDesk=kind=>{if(embedded)parent.postMessage({kind},location.origin)}
+const notifyDesk=(kind,file)=>{if(embedded)parent.postMessage({kind,file},location.origin)}
 if(embedded)document.body.classList.add('embedded','compact')
 else if(location.pathname==='/write/'&&window.top===window){
  const destination=new URL('/docs/',location.origin)
- for(const [key,value] of new URLSearchParams(location.search))if(['edit','view'].includes(key))destination.searchParams.set(key,value)
+ for(const [key,value] of new URLSearchParams(location.search))if(['edit','view','delete'].includes(key))destination.searchParams.set(key,value)
  destination.searchParams.set('panel','write')
  location.replace(destination)
 }
 const templates=/*TEMPLATES*/[]
-const $=id=>document.getElementById(id), md=new MarkdownIt({html:false})
+const $=id=>document.getElementById(id), md=new MarkdownIt({html:false}).use(noteFormat)
 const fields=['title','kind','tags','body'],repo='bufault.github.io',drafts='bufault-drafts',outlinePath='/contents/source/_data/docs-outline.yml',groupOrder=['知识点笔记','错题记录','阶段总结']
 const prefix='bf.note.2.',tokenKey='bf.pat.1',id=()=>Date.now()+'-'+Math.random().toString(36).slice(2,9)
 let note,token='',busy=false,mode='write',arrangeSortables=[],arrangeSyncTimer=0
@@ -26,12 +27,24 @@ const safe=s=>typeof s==='string'&&s.length<250&&!/[\\/\0]/.test(s)&&s.endsWith(
 const query=new URLSearchParams(location.search)
 const editFile=query.get('edit')||''
 const startInArrange=query.get('view')==='arrange'
-let pendingEdit=editFile&&safe(editFile)?editFile:''
+let pendingEdit=editFile&&safe(editFile)?editFile:'',pendingDelete=query.get('delete')==='1'
 if(startInArrange)pendingEdit=''
 let previewTimer,shelfTimer,tab='all'
 function delayPreview(){
  clearTimeout(previewTimer)
  previewTimer=setTimeout(preview,120)
+}
+function notePresentation(){
+ const knowledge=$('kind').value==='知识点笔记'
+ document.body.classList.toggle('quick-knowledge',knowledge)
+ $('noteHint').hidden=!knowledge
+ $('inlineCode').hidden=!knowledge
+ $('bulletList').hidden=!knowledge
+ $('highlight').hidden=$('kind').value==='普通文章'
+ $('textColor').hidden=$('kind').value==='普通文章'
+ $('title').placeholder=knowledge?'知识点名称，例如：charAt()':'给内容起个标题'
+ $('body').placeholder=knowledge?'直接记要点、代码、易错点…不用写成完整文章。也可以粘贴截图。':'开始写 Markdown，也可以粘贴截图…'
+ $('tpl').textContent=knowledge?'要点模板':'模板'
 }
 function preview(){
  clearTimeout(previewTimer)
@@ -85,6 +98,7 @@ function show(n,options={}){
  if(!safe(note.file))throw Error('文件名无效')
  for(const f of fields)$(f).value=note[f]||''
  if($('kind').selectedIndex<0)$('kind').value='普通文章'
+ notePresentation()
  baseline=signature()
  previousRaw=null
  try{
@@ -149,10 +163,38 @@ function insert(a,b=''){
  t.setSelectionRange(start+a.length,start+a.length+s.length)
  t.focus();save();preview();scheduleShelf()
 }
-for(const f of fields)$(f).oninput=()=>{save();delayPreview();scheduleShelf()}
+function applyNoteMark(kind){
+ const t=$('body'),value=t.value
+ let start=t.selectionStart,end=t.selectionEnd,text=value.slice(start,end)
+ if(text.includes('\n')){status('请选中一行内的文字进行标记');return}
+ const formats=[{kind:'highlight',open:'==',close:'=='},...noteColors.map(c=>({kind:c,open:':'+c+'[',close:']'}))]
+ const current=formats.find(f=>start>=f.open.length&&value.slice(start-f.open.length,start)===f.open&&value.slice(end,end+f.close.length)===f.close)
+ const next=formats.find(f=>f.kind===kind)
+ if(current){start-=current.open.length;end+=current.close.length}
+ if(kind==='clear'||current?.kind===kind&&kind==='highlight'){
+  if(!current){status('先选中带颜色或高亮的文字');return}
+  text=text.replace(current.kind==='highlight'?/\\([=\\])/g:/\\([\]\\])/g,'$1')
+  t.setRangeText(text,start,end,'end')
+  t.setSelectionRange(start,start+text.length)
+ }else if(next){
+  if(current)text=text.replace(current.kind==='highlight'?/\\([=\\])/g:/\\([\]\\])/g,'$1')
+  const lead=text.match(/^\s*/)[0],tail=text.trim()?text.match(/\s*$/)[0]:''
+  const core=text.slice(lead.length,text.length-tail.length)
+  const escaped=core.replace(kind==='highlight'?/[=\\]/g:/[\]\\]/g,'\\$&')
+  const insertion=lead+next.open+escaped+next.close+tail
+  t.setRangeText(insertion,start,end,'end')
+  t.setSelectionRange(start+lead.length+next.open.length,start+lead.length+next.open.length+escaped.length)
+ }
+ t.focus();save();preview();scheduleShelf()
+}
+$('highlight').onclick=()=>applyNoteMark('highlight')
+$('textColor').onchange=()=>{const kind=$('textColor').value;$('textColor').value='';if(kind)applyNoteMark(kind)}
+for(const f of fields)$(f).oninput=()=>{if(f==='kind')notePresentation();save();delayPreview();scheduleShelf()}
 $('tpl').onclick=()=>{const v=templates[$('kind').selectedIndex];if(!v)return status('普通文章无模板');const t=$('body');t.setSelectionRange(t.value.length,t.value.length);insert((t.value?'\n\n':'')+v+'\n\n')}
 $('heading').onclick=()=>insert('\n## ')
 $('bold').onclick=()=>insert('**','**')
+$('inlineCode').onclick=()=>insert(String.fromCharCode(96),String.fromCharCode(96))
+$('bulletList').onclick=()=>{const t=$('body'),at=t.selectionStart;insert(at&&t.value[at-1]!=='\n'?'\n- ':'- ')}
 $('code').onclick=()=>insert('\n~~~'+$('lang').value+'\n','\n~~~\n')
 $('italic').onclick=()=>insert('*','*')
 $('table').onclick=()=>insert('\n| 项目 | 说明 |\n| --- | --- |\n| 内容 | 示例 |\n')
@@ -461,18 +503,21 @@ async function openPublished(file){
  status('正在读取已发布文章…')
  const data=await api(repo,directory+encodeURIComponent(file)+'?ref=main')
  if(!data.content)throw Error('文件过大，请在 GitHub 编辑')
- showPublished(parsePost(decode(data.content),file,data.sha))
- status('正在编辑已发布文章')
+ const post=parsePost(decode(data.content),file,data.sha)
+ showPublished(post)
+ status('正在编辑已发布笔记')
+ return post
 }
 async function openPendingEdit(){
  if(!pendingEdit)return
  const file=pendingEdit
- await openPublished(file)
- pendingEdit=''
+ const post=await openPublished(file)
+ const removing=pendingDelete;pendingEdit='';pendingDelete=false
+ if(removing&&post)await deletePost({name:post.file,sha:post.sha,label:post.title},{reloadLibrary:false})
  if(!embedded)history.replaceState(null,'',location.pathname)
 }
-async function remoteCopy(f,cloud){
- const path=(cloud?'/contents/':directory)+encodeURIComponent(f.name)+'?ref=main'
+async function remoteCopy(f,cloud,ref='main'){
+ const path=(cloud?'/contents/':directory)+encodeURIComponent(f.name)+'?ref='+encodeURIComponent(ref)
  const data=await api(cloud?drafts:repo,path)
  if(!data.content||data.sha!==f.sha)throw Error('文件已更新或无法读取，请刷新列表')
  const raw=decode(data.content)
@@ -480,8 +525,8 @@ async function remoteCopy(f,cloud){
  if(!safe(item.file)||typeof item.body!=='string')throw Error('文件格式无法识别')
  return item
 }
-async function archiveBeforeDelete(f,cloud){
- const item=await remoteCopy(f,cloud)
+async function archiveBeforeDelete(f,cloud,ref='main'){
+ const item=await remoteCopy(f,cloud,ref)
  if(cloud)for(const url of new Set(item.body.match(assetPattern)||[]))await resolveAsset(url,true)
  const copy={...item,id:id(),deleted:true,modified:Date.now(),origin:cloud?'私有草稿':'已发布文章',pending:false}
  for(const key of ['queued','cloudName','cloudSha'])delete copy[key]
@@ -499,14 +544,60 @@ async function deleteDraft(f){
  status('已删除私有草稿 · '+f.name)
  await loadLibrary(true)
 }
-async function deletePost(f){
- if(!confirm('从公开博客删除 '+(f.label||f.name)+'？\n会先在本机回收站保留副本，再移除公开文章并更新网站。恢复后需要重新发布。'))return
- if(!token)return auth()
- await archiveBeforeDelete(f,false)
- await api(repo,directory+encodeURIComponent(f.name),{message:'Delete '+f.name,branch:'main',sha:f.sha},'DELETE')
- if(note.file===f.name){delete note.sha;if(previousRaw)save(true)}
- status('已删除公开文章 · 等待 GitHub 部署')
- await loadLibrary(false)
+async function deletePost(f,{reloadLibrary=true}={}){
+ if(!token){auth();return false}
+ if(!safe(f.name)||!f.sha)throw Error('请刷新后确认要删除的笔记版本')
+ if(arrange.dirty)throw Error('请先保存或撤销尚未保存的目录编排，再删除笔记。')
+ if(!confirm('删除公开笔记《'+(f.label||f.name)+'》？\n会从网站和所有章节引用中移除，原文及本机同名草稿放入回收站。私有仓库草稿和共享图片保留。'))return false
+ const base=await api(repo,'/commits/main')
+ const outline=await readArrangeOutline(base.sha)
+ await archiveBeforeDelete(f,false,base.sha)
+ const chapters=outline.chapters.map(c=>({...c,notes:c.notes.filter(file=>file!==f.name)}))
+ const tree=[{path:'source/_posts/'+f.name,mode:'100644',type:'blob',sha:null}]
+ if(outline.chapters.some(c=>c.notes.includes(f.name))){
+  tree.push({path:'source/_data/docs-outline.yml',mode:'100644',type:'blob',content:dump({chapters},{lineWidth:-1,noRefs:true})})
+ }
+ const next=await api(repo,'/git/trees',{base_tree:base.commit.tree.sha,tree},'POST')
+ const commit=await api(repo,'/git/commits',{message:'Delete note '+f.name,tree:next.sha,parents:[base.sha]},'POST')
+ await api(repo,'/git/refs/heads/main',{sha:commit.sha,force:false},'PATCH')
+ let localWarning=false
+ for(const copy of entries().filter(n=>!n.deleted&&n.file===f.name)){
+  try{
+   const raw=storedNote(copy.id)
+   if(raw!==JSON.stringify(copy)){localWarning=true;continue}
+   const saved={...copy,deleted:true,origin:'已删除笔记',modified:Date.now()}
+   delete saved.queued;delete saved.sha
+   localStorage.setItem(prefix+copy.id,JSON.stringify(saved))
+   if(localStorage.getItem('bf.current')===copy.id)localStorage.removeItem('bf.current')
+  }catch{localWarning=true}
+ }
+ if(note.file===f.name){clearTimeout(autoTimer);show()}
+ arrange.loaded=false;arrangeListsReady=false
+ if(mode==='arrange')await loadArrange()
+ else if(reloadLibrary&&$('box').open)await loadLibrary(false)
+ renderShelf()
+ const message=localWarning?'网站笔记已删除，部分本机草稿仍保留，请在笔记库核对':'已删除笔记及全部章节引用 · 等待 GitHub 部署'
+ status(message)
+ if(mode==='arrange'){arrange.status=message;updateArrangeControls()}
+ notifyDesk('deleted',f.name)
+ return true
+}
+$('deleteCurrent').onclick=run(async()=>{
+ if(failed&&!save())throw Error('当前笔记尚未保存')
+ if(note.sha)return deletePost({name:note.file,sha:note.sha,label:note.title},{reloadLibrary:false})
+ if(!previousRaw){status('当前没有可删除的笔记');return}
+ const current=JSON.parse(storedNote(note.id))
+ if(current&&!current.deleted&&confirm('将本机笔记《'+(current.title||'未命名笔记')+'》移入回收站？'))delLocal(current)
+})
+async function deleteArrangeNote(file){
+ if(arrange.dirty){arrange.status='请先保存或撤销编排，再删除笔记。';updateArrangeControls();return}
+ if(!safe(file))throw Error('此文件需在 GitHub 管理')
+ const item=arrange.notesByFile.get(file)
+ if(!item?.sha)throw Error('请先刷新编排，获取笔记版本')
+ arrange.saving=true;updateArrangeControls()
+ try{await deletePost({name:file,sha:item.sha,label:item.title},{reloadLibrary:false})}
+ catch(error){arrange.status='删除失败：'+error.message}
+ finally{arrange.saving=false;renderArrange()}
 }
 async function loadLibrary(cloud,page=0){
  $('find').hidden=true
@@ -693,7 +784,7 @@ $('publish').onclick=run(async()=>{
  }))
  $('chapter').hidden=ordinary
  $('chapterTitle').value=outline.chapters.length?'':'待整理'
- $('summary').textContent='《'+note.title+'》及正文图片将公开到'+(ordinary?'博客，不收录到手册。':'博客和学习手册。可勾选多个已有章节，也可新建一章。')
+ $('summary').textContent='《'+note.title+'》及正文图片将公开到'+(ordinary?'博客，不收录到手册。':'学习手册，不进入博客文章列表（网站访客仍可阅读）。可勾选多个已有章节，也可新建一章。')
  modal('release','确认公开发布')
 })
 $('confirmPublish').onclick=run(async()=>{
@@ -785,6 +876,7 @@ function updateArrangeControls(){
  target.classList.toggle('error',/失败|未覆盖|格式有误/.test(text))
 }
 function markArrangeDirty(resetStatus=true){
+ arrange.chapters=hierarchyOrder(arrange.chapters)
  arrange.dirty=currentArrangeJson()!==arrange.baseline
  if(resetStatus)arrange.status=''
  updateArrangeControls()
@@ -843,7 +935,8 @@ async function fetchEligibleArrangeNotes(){
   try{
    const data=await api(repo,'/contents/'+entry.path.split('/').map(encodeURIComponent).join('/')+'?ref=main')
    if(!data.content)return null
-   return parseArrangeFrontmatter(decode(data.content),entry.path.slice(prefix.length))
+   const parsed=parseArrangeFrontmatter(decode(data.content),entry.path.slice(prefix.length))
+   return parsed?{...parsed,sha:data.sha}:null
   }catch(error){
    if(error.status===404)return null
    throw error
@@ -900,7 +993,7 @@ async function loadArrange(){
  try{
   const [outline,notes]=await Promise.all([readArrangeOutline(),fetchEligibleArrangeNotes()])
   if(request!==arrange.requestId)return
-  arrange.chapters=outline.chapters
+  arrange.chapters=hierarchyOrder(outline.chapters)
   arrange.outlineSha=outline.sha
   arrange.eligible=notes
   arrange.notesByFile=new Map(notes.map(note=>[note.file,note]))
@@ -951,6 +1044,68 @@ function undoArrange(){
  arrange.status=''
  renderArrange()
 }
+const chapterParts=title=>String(title||'').split('/').map(s=>s.trim()).filter(Boolean)
+const chapterPath=title=>chapterParts(title).join(' / ')
+const isChildPath=(title,parent)=>!!chapterPath(parent)&&chapterPath(title).startsWith(chapterPath(parent)+' / ')
+function hierarchyOrder(chapters){
+ const root={children:new Map(),rows:[]}
+ for(const chapter of chapters){
+  let node=root
+  for(const part of chapterParts(chapter.title)){
+   if(!node.children.has(part))node.children.set(part,{children:new Map(),rows:[]})
+   node=node.children.get(part)
+  }
+  node.rows.push(chapter)
+ }
+ const flatten=node=>[...node.rows,...[...node.children.values()].flatMap(flatten)]
+ return flatten(root)
+}
+let movingChapterId=''
+function addChildChapter(parentId){
+ const parent=arrangeChapter(parentId)
+ if(!parent)return
+ pushArrangeHistory()
+ const chapterId=freshArrangeId()
+ let title=chapterPath(parent.title)+' / 新章节',n=2
+ while(arrange.chapters.some(c=>chapterPath(c.title)===title))title=chapterPath(parent.title)+' / 新章节 '+n++
+ let at=arrange.chapters.findIndex(c=>c.id===parentId)+1
+ for(let i=at;i<arrange.chapters.length;i++)if(isChildPath(arrange.chapters[i].title,parent.title))at=i+1
+ arrange.chapters.splice(at,0,{id:chapterId,title,notes:[]})
+ arrange.focusChapterId=chapterId;markArrangeDirty();renderArrange()
+}
+function openChapterMove(chapterId){
+ const chapter=arrangeChapter(chapterId)
+ if(!chapter)return
+ movingChapterId=chapterId
+ $('chapterMoveLabel').textContent='移动「'+chapter.title+'」及其子章节'
+ const options=[new Option('顶层（取消嵌套）','')]
+ for(const c of arrange.chapters)if(c.id!==chapterId&&!isChildPath(c.title,chapter.title))options.push(new Option(c.title,c.id))
+ $('chapterParent').replaceChildren(...options)
+ const parent=chapterParts(chapter.title).slice(0,-1).join(' / ')
+ $('chapterParent').value=arrange.chapters.find(c=>chapterPath(c.title)===parent)?.id||''
+ $('chapterMoveMessage').textContent='';$('chapterMoveDialog').showModal()
+}
+function moveChapter(){
+ const chapter=arrangeChapter(movingChapterId),parent=arrangeChapter($('chapterParent').value)
+ if(!chapter)return
+ const source=chapterPath(chapter.title),target=(parent?chapterPath(parent.title)+' / ':'')+chapterParts(source).at(-1)
+ if(parent&&(parent.id===chapter.id||isChildPath(parent.title,source)))return
+ if(source===target){$('chapterMoveDialog').close();return}
+ const subtree=arrange.chapters.filter(c=>c.id===chapter.id||isChildPath(c.title,source))
+ const others=arrange.chapters.filter(c=>!subtree.includes(c))
+ const names=subtree.map(c=>target+chapterPath(c.title).slice(source.length))
+ if(others.some(c=>names.includes(chapterPath(c.title)))){
+  $('chapterMoveMessage').textContent='目标位置存在同名章节，请先修改名称。';return
+ }
+ pushArrangeHistory()
+ subtree.forEach((c,i)=>{c.title=names[i]})
+ let at=others.length
+ if(parent){at=others.findIndex(c=>c.id===parent.id)+1;for(let i=at;i<others.length;i++)if(isChildPath(others[i].title,parent.title))at=i+1}
+ others.splice(at,0,...subtree)
+ arrange.chapters=others;markArrangeDirty();$('chapterMoveDialog').close();renderArrange()
+}
+$('chapterMoveCancel').onclick=()=>$('chapterMoveDialog').close()
+$('chapterMoveConfirm').onclick=moveChapter
 function addArrangeChapter(){
  if(!arrange.loaded||arrange.loading||arrange.saving)return
  pushArrangeHistory()
@@ -966,12 +1121,16 @@ function noteRowHtml(file,chapterId,index,total,candidate){
   return `<article class="arrange-note invalid" data-file="${esc(file)}"><div class="arrange-note-main"><strong>清单里有一篇无效笔记</strong><small>${esc(file)} · 文件不存在或分类不符合</small></div><div class="arrange-note-actions"><button type="button" data-action="note-remove">移除</button></div></article>`
  }
  const place=`<button type="button" data-action="note-place" aria-label="安排 ${esc(meta.title)} 的位置">放到…</button>`
+ const remove=safe(file)?'<button class="note-delete" type="button" data-action="note-delete">删除</button>':''
  const arrows=candidate?'':`<button type="button" data-action="note-up" title="上移" aria-label="上移 ${esc(meta.title)}"${index===0?' disabled':''}>↑</button><button type="button" data-action="note-down" title="下移" aria-label="下移 ${esc(meta.title)}"${index===total-1?' disabled':''}>↓</button>`
- return `<article class="arrange-note" data-file="${esc(file)}"><span class="note-drag" aria-hidden="true">⋮⋮</span><div class="arrange-note-main"><strong>${esc(meta.title)}</strong><small><span class="arrange-kind">${esc(meta.type)}</span>${esc(file)}</small></div><div class="arrange-note-actions">${place}${arrows}</div></article>`
+ return `<article class="arrange-note" data-file="${esc(file)}"><span class="note-drag" aria-hidden="true">⋮⋮</span><div class="arrange-note-main"><strong>${esc(meta.title)}</strong><small><span class="arrange-kind">${esc(meta.type)}</span>${esc(file)}</small></div><div class="arrange-note-actions">${place}${arrows}${remove}</div></article>`
 }
 function chapterRowHtml(chapter,index,total){
  const rows=chapter.notes.map((file,noteIndex)=>noteRowHtml(file,chapter.id,noteIndex,chapter.notes.length,false)).join('')
- return `<section class="arrange-chapter" data-chapter-id="${esc(chapter.id)}"><div class="arrange-chapter-head"><span class="chapter-drag" aria-hidden="true">⋮⋮</span><input class="arrange-title" data-chapter-id="${esc(chapter.id)}" value="${esc(chapter.title)}" aria-label="章节标题" placeholder="章节标题"><span class="arrange-count">${chapter.notes.length} 篇</span><div class="arrange-chapter-actions"><button type="button" data-action="chapter-up" title="上移章节" aria-label="上移章节"${index===0?' disabled':''}>↑</button><button type="button" data-action="chapter-down" title="下移章节" aria-label="下移章节"${index===total-1?' disabled':''}>↓</button><button type="button" data-action="chapter-delete">删除</button></div></div><div class="arrange-notes" data-notes-list="chapter" data-chapter-id="${esc(chapter.id)}">${rows}</div>${chapter.notes.length?'':'<p class="arrange-empty small">还没有笔记，把候选区的笔记拖到这里。</p>'}</section>`
+ const parentName=chapterParts(chapter.title).slice(0,-1).join(' / ')
+ const siblings=arrange.chapters.filter(c=>chapterParts(c.title).slice(0,-1).join(' / ')===parentName)
+ const siblingIndex=siblings.indexOf(chapter)
+ return `<section class="arrange-chapter" data-depth="${Math.min(8,Math.max(0,chapterParts(chapter.title).length-1))}" data-chapter-id="${esc(chapter.id)}"><div class="arrange-chapter-head"><span class="chapter-drag" aria-hidden="true">⋮⋮</span><input class="arrange-title" data-chapter-id="${esc(chapter.id)}" value="${esc(chapter.title)}" aria-label="章节标题" placeholder="章节标题"><span class="arrange-count">${chapter.notes.length} 篇</span><div class="arrange-chapter-actions"><button type="button" data-action="chapter-child" title="在本章下创建子章节">＋ 子章节</button><button type="button" data-action="chapter-move" title="移动整章及子章节">移动…</button><button type="button" data-action="chapter-up" title="上移同级章节" aria-label="上移章节"${siblingIndex===0?' disabled':''}>↑</button><button type="button" data-action="chapter-down" title="下移同级章节" aria-label="下移章节"${siblingIndex===siblings.length-1?' disabled':''}>↓</button><button type="button" data-action="chapter-delete">删除</button></div></div><div class="arrange-notes" data-notes-list="chapter" data-chapter-id="${esc(chapter.id)}">${rows}</div>${chapter.notes.length?'':'<p class="arrange-empty small">还没有笔记，把候选区的笔记拖到这里。</p>'}</section>`
 }
 let arrangeListsReady=false;
 function renderArrangeLists(){
@@ -1116,14 +1275,24 @@ function onArrangeClick(event){
  if(action==='add-chapter'){addArrangeChapter();return}
  const chapterEl=button.closest('.arrange-chapter')
  const noteEl=button.closest('.arrange-note')
+ if(action==='note-delete'&&noteEl){run(()=>deleteArrangeNote(noteEl.dataset.file))();return}
  if(action==='note-place'&&noteEl){openPlacement(noteEl.dataset.file,chapterEl?.dataset.chapterId||'');return}
+ if(action==='chapter-child'&&chapterEl){addChildChapter(chapterEl.dataset.chapterId);return}
+ if(action==='chapter-move'&&chapterEl){openChapterMove(chapterEl.dataset.chapterId);return}
  if(action==='chapter-up'||action==='chapter-down'){
   if(!chapterEl)return
-  const index=arrange.chapters.findIndex(chapter=>chapter.id===chapterEl.dataset.chapterId)
-  const nextIndex=index+(action==='chapter-up'?-1:1)
-  if(index<0||nextIndex<0||nextIndex>=arrange.chapters.length)return
+  const chapter=arrangeChapter(chapterEl.dataset.chapterId)
+  if(!chapter)return
+  const parentOf=c=>chapterParts(c.title).slice(0,-1).join(' / ')
+  const siblings=arrange.chapters.filter(c=>parentOf(c)===parentOf(chapter))
+  const index=siblings.indexOf(chapter),target=siblings[index+(action==='chapter-up'?-1:1)]
+  if(!target)return
   pushArrangeHistory()
-  ;[arrange.chapters[index],arrange.chapters[nextIndex]]=[arrange.chapters[nextIndex],arrange.chapters[index]]
+  const moving=arrange.chapters.filter(c=>c.id===chapter.id||isChildPath(c.title,chapter.title))
+  const others=arrange.chapters.filter(c=>!moving.includes(c))
+  let at=others.indexOf(target)
+  if(action==='chapter-down'){at++;while(at<others.length&&isChildPath(others[at].title,target.title))at++}
+  others.splice(at,0,...moving);arrange.chapters=others
   markArrangeDirty()
   renderArrange()
   return
@@ -1262,8 +1431,13 @@ function onArrangeInput(event){
  if(!input)return
  const chapter=arrangeChapter(input.dataset.chapterId)
  if(!chapter)return
- chapter.title=input.value
- const label=input.value.trim()||'未命名章节'
+ const old=chapterPath(chapter.title),next=chapterPath(input.value)
+ if(next){
+  if(old!==next&&arrange.chapters.some(c=>c.id!==chapter.id&&chapterPath(c.title)===next)){arrange.status='已存在同名章节，请换个名字。';updateArrangeControls();return}
+  for(const child of arrange.chapters)if(child.id!==chapter.id&&isChildPath(child.title,old))child.title=next+chapterPath(child.title).slice(old.length)
+  chapter.title=next
+ }
+ const label=chapter.title||'未命名章节'
  for(const option of $('arrangeMain').querySelectorAll('select[data-role="move"] option')){
   if(option.value===chapter.id)option.textContent=label
  }
@@ -1272,6 +1446,7 @@ function onArrangeInput(event){
 $('modeSwitch').addEventListener('click',()=>{if(window.bfSlide)window.bfSlide(toggleArrangement,mode==='arrange'?-1:1);else toggleArrangement();})
 $('arrangeMain').addEventListener('click',onArrangeClick)
 $('arrangeMain').addEventListener('input',onArrangeInput)
+$('arrangeMain').addEventListener('change',event=>{if(event.target.matches('.arrange-title'))renderArrange()})
 window.addEventListener('beforeunload',event=>{
  if(failed||arrange.dirty){event.preventDefault();event.returnValue=''}
 })
@@ -1312,8 +1487,8 @@ if(embedded){
   if(action==='arrange'){if(mode!=='arrange')toggleArrangement();return}
   if(mode==='arrange'){toggleArrangement();if(mode==='arrange')return}
   if(action==='new')$('new').click()
-  if(action==='edit'&&safe(file)&&save()){
-   pendingEdit=file
+  if((action==='edit'||action==='delete')&&safe(file)&&save()){
+   pendingEdit=file;pendingDelete=action==='delete'
    if(token)run(openPendingEdit)()
    else auth()
   }
