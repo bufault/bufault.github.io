@@ -67,6 +67,7 @@ const masthead = `<section class="bf-masthead bf-narrow-masthead" aria-labelledb
       <dialog id="bf-appearance" aria-labelledby="bf-appearance-title">
         <div class="bf-appearance-header"><h2 id="bf-appearance-title">首页外观</h2><form method="dialog"><button type="submit">关闭</button></form></div>
         <p class="bf-appearance-note">背景只保存在当前浏览器，不会上传或改动网站。</p>
+        <fieldset><legend>默认背景</legend><label><input type="radio" name="bf-mode" value="wallpaper">动态壁纸</label><label><input type="radio" name="bf-mode" value="vscode">深灰 · VS Code</label></fieldset>
         <fieldset><legend>首页透底</legend>
           <label><input type="radio" name="bf-glass" value="clear">清透</label>
           <label><input type="radio" name="bf-glass" value="mist" checked>柔雾</label>

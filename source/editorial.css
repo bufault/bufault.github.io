@@ -1254,3 +1254,36 @@ html[data-bf-inner-scene] body:has(#swup){background-color:transparent}
 
 .docs-page .card-head .note-delete{color:var(--note-red,#ad3c4a);white-space:nowrap}
 .docs-page .card-head .note-delete:hover{background:color-mix(in srgb,var(--note-red,#ad3c4a) 12%,transparent)}
+
+/* VS Code-inspired personal background, matched to a near-black editor surface.
+   Selected only by browser-local preference; no default wallpaper is removed. */
+html[data-bf-vscode]{
+ color-scheme:dark;background:#131313;
+ --bf-paper:#131313;--bf-panel:#191919;--bf-ink:#d4d4d4;--bf-muted:#a1a1a1;--bf-line:#303030;
+ --bf-accent:#6ab6e7;--bf-wash:#242424;--bf-night:#191919;--bf-horizon:#131313;--bf-moon:#131313;--bf-shade:#131313;--bf-signal:#2d6d91;
+ --bf-seam:#303030;--bf-elev-shadow:none;--bf-control-hover:#292929;
+ --note-mark-bg:#665024;--note-mark-ink:#fff0ae;--note-red:#ff9da6;--note-orange:#ffc283;--note-green:#9bdda9;--note-blue:#9acaff;--note-purple:#d4b4ff;
+ --bg:#131313;--bg-alt:#191919;--panel:#191919;--panel-2:#242424;--elev:#191919;--ink:#d4d4d4;--muted:#a1a1a1;--muted-2:#a1a1a1;
+ --line:#303030;--line-soft:#292929;--brand:#6ab6e7;--brand-strong:#6ab6e7;--brand-soft:#24313a;--brand-on:#131313;
+ --topbar:#191919;--topbar-ink:#d4d4d4;--topbar-muted:#a1a1a1;--topbar-line:#303030;--search-bg:#131313;
+ --code-bg:#131313;--code-ink:#d4d4d4;--code-line:#303030;--hl-keyword:#569cd6;--hl-string:#ce9178;--hl-number:#b5cea8;--hl-comment:#6a9955;--hl-title:#4ec9b0;--hl-attr:#9cdcfe;
+}
+html[data-bf-vscode] body{color-scheme:dark;background:#131313;color:#d4d4d4;--bf-paper:#131313;--bf-panel:#191919;--bf-ink:#d4d4d4;--bf-muted:#a1a1a1;--bf-line:#303030;--bf-wash:#242424;--bf-accent:#6ab6e7}
+html[data-bf-vscode] :is(.bf-wallpaper,.bf-inner-wall){display:none!important}
+html[data-bf-vscode] #swup{background:#131313!important;color:#d4d4d4}
+html[data-bf-vscode] #swup .navbar-container{background:#191919!important;border-color:#303030;color:#d4d4d4;backdrop-filter:none}
+html[data-bf-vscode] .bf-masthead{background:#191919;border-color:#303030;box-shadow:none}
+html[data-bf-vscode] .bf-masthead::before,html[data-bf-vscode] .bf-masthead::after{display:none}
+html[data-bf-vscode] .bf-start-item,html[data-bf-vscode] .bf-narrow-feature{background:#191919;backdrop-filter:none;border-color:#303030}
+html[data-bf-vscode] .docs-page :is(.topbar,#sidebar,#readerToolbar,#noteOutline){background:#191919;border-color:#303030;box-shadow:none}
+html[data-bf-vscode] .docs-page .doc-hero{background:#191919;border:1px solid #303030;box-shadow:none}
+html[data-bf-vscode] .docs-page .card{background:#171717;border-color:#303030;box-shadow:none}
+html[data-bf-vscode] .docs-page .markdown :is(pre,code){background:#131313;border-color:#303030}
+html[data-bf-vscode] .docs-page .markdown pre code{background:transparent}
+html[data-bf-vscode] body.bf-writer{--bg:#131313;--paper:#191919;--ink:#d4d4d4;--muted:#a1a1a1;--line:#303030;--rose:#6ab6e7}
+html[data-bf-vscode] .bf-writer>header{background:#191919!important;border-color:#303030}
+html[data-bf-vscode] .bf-writer :is(#editorMain,#arrangeMain,#shelf,#view,dialog){background:#191919;border-color:#303030;box-shadow:none}
+html[data-bf-vscode] .bf-writer :is(#body,pre){background:#131313;color:#d4d4d4}
+html[data-bf-vscode] .bf-writer button.main{background:#2d6d91;color:#f5f5f5;border-color:#317ba3}
+html[data-bf-vscode] :is(#bf-appearance,#bf-inner-appearance){background:#191919;color:#d4d4d4;border-color:#303030}
+.bf-vscode-help{font-size:.8rem;color:var(--bf-muted)}

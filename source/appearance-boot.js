@@ -7,6 +7,8 @@
 
  // Set the wallpaper shell before first paint; picture and IndexedDB can arrive later.
  const path=location.pathname;
+ let globalMode='wallpaper';try{globalMode=localStorage.getItem('bf.appearance.mode')||globalMode;}catch{}
+ if((path==='/'||path==='/index.html')&&globalMode==='vscode')root.dataset.bfVscode='1';
  if(path!=='/'&&path!=='/index.html'&&!path.startsWith('/wallpaper-lab/')&&!path.startsWith('/design-lab/')){
    const scope=path.match(/^\/(docs|archives|categories|tags|about|write)(?:\/|$)/)?.[1]||'article';
    let mode='follow',glass='mist';
@@ -14,7 +16,10 @@
      mode=localStorage.getItem('bf.scene.'+scope+'.mode')||mode;
      glass=localStorage.getItem('bf.scene.'+scope+'.glass')||glass;
    }catch{}
-   if(mode!=='original'){
+   let darkParent=false;
+   if(scope==='write'&&mode==='follow'&&window.parent!==window){try{darkParent=!!parent.document.documentElement.dataset.bfVscode;}catch{}}
+   if(mode==='vscode'||mode==='follow'&&(globalMode==='vscode'||darkParent)){root.dataset.bfVscode='1';}
+   else if(mode!=='original'){
      // In the embedded editor, the already-visible reader wallpaper is the first frame.
      let inherits=false;
      if(scope==='write'&&mode==='follow'&&window.parent!==window){

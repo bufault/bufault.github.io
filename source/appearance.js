@@ -1,6 +1,6 @@
 (async () => {
  const clock=await import('/wallpaper-resume.js').catch(()=>null);
-  const prefs={glass:['clear','mist','quiet']};
+  const prefs={glass:['clear','mist','quiet'],mode:['wallpaper','vscode']};
   const types={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',avif:'image/avif',mp4:'video/mp4',webm:'video/webm'};
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
   const saveData=()=>navigator.connection?.saveData;
@@ -62,12 +62,20 @@
     const inherited=initial?.querySelector('video[data-src]');
     if(inherited)clock?.track(inherited,inherited.dataset.src);
     let custom, urls=[], record, busy=false, generation=0, retry=[];
+    let appearanceMode='wallpaper';try{if(localStorage.getItem('bf.appearance.mode')==='vscode')appearanceMode='vscode'}catch{}
     const lifecycle=new AbortController();
     const report=(message,error=false)=>{status.textContent=message;status.toggleAttribute('data-error',error);};
     const setBusy=value=>{busy=value;file.disabled=value;reset.disabled=value||!record;};
+    function applyAppearanceMode(next,save=true){
+      appearanceMode=next==='vscode'?'vscode':'wallpaper';
+      if(appearanceMode==='vscode')root.dataset.bfVscode='1';else delete root.dataset.bfVscode;
+      if(save)try{localStorage.setItem('bf.appearance.mode',appearanceMode);}catch{}
+      playback();
+      for(const input of dialog.querySelectorAll('input[name="bf-mode"]'))input.checked=input.value===appearanceMode;
+    }
     function play(video){
       if(!video)return;
-      if (pause.checked||reduce.matches||saveData()||document.hidden||video.closest('[hidden]')){video.pause();return;}
+      if (appearanceMode==='vscode'||pause.checked||reduce.matches||saveData()||document.hidden||video.closest('[hidden]')){video.pause();return;}
       if(!video.hasAttribute('src'))video.src=video.dataset.src;
       if(video.paused)video.play().catch(()=>{});
     }
@@ -132,7 +140,7 @@
     open.hidden=false;
     open.addEventListener('click',()=>{
       for(const input of dialog.querySelectorAll('input[type=radio]')){
-        const selected=root.dataset.bfGlass||'mist';
+        const selected=input.name==='bf-mode'?appearanceMode:root.dataset.bfGlass||'mist';
         input.checked=input.value===selected;
       }
       report(record?'当前使用：'+record.name:'当前使用：默认背景');
@@ -143,6 +151,7 @@
       if(!(el instanceof HTMLInputElement)||el.type!=='radio'||!el.checked)return;
       const name=el.name.slice(3);
       if(!prefs[name]?.includes(el.value))return;
+      if(name==='mode'){applyAppearanceMode(el.value);report('已保存默认背景。');return;}
       const data='bfGlass';
       root.dataset[data]=el.value;
       try{localStorage.setItem('bf.appearance.'+name,el.value);report('已保存。');}
@@ -161,7 +170,7 @@
         const poster=await inspect(blob,type);
         const value={name:selected.name,blob,poster};
         await store('put',value);
-        if(dialog.isConnected){show(value);report('已保存：'+value.name);}
+        if(dialog.isConnected){applyAppearanceMode('wallpaper');show(value);report('已保存：'+value.name);}
       }catch(e){if(dialog.isConnected)report('没有更换背景。'+(e.name==='QuotaExceededError'?'浏览器留给本站的存储空间不足，请换较小的文件。':e.message||'请检查文件格式和浏览器存储空间。'),true);}
       finally{setBusy(false);}
     }
@@ -230,10 +239,12 @@
     reset.addEventListener('click',async()=>{
       if(busy)return;
       ++generation;setBusy(true);
-      try{await store('delete');if(dialog.isConnected){show(undefined);report('已恢复默认背景。');}}
+      try{await store('delete');if(dialog.isConnected){applyAppearanceMode('wallpaper');show(undefined);report('已恢复默认背景。');}}
       catch{report('未能清除设置，请重试。',true);}
       finally{setBusy(false);}
     });
+    applyAppearanceMode(appearanceMode,false);
+    window.addEventListener('storage',e=>{if(e.key==='bf.appearance.mode')applyAppearanceMode(e.newValue,false)},listen);
     const startGeneration=generation;
     store('get').then(value=>{if(dialog.isConnected&&generation===startGeneration)show(value);}).catch(()=>playback());
     pause.addEventListener('change',()=>{try{localStorage.setItem('bf.appearance.pause',pause.checked?'1':'0');}catch{}playback();});

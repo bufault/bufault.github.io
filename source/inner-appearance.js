@@ -9,7 +9,7 @@
   const get=(name,fallback)=>{try{return localStorage.getItem(name)??fallback}catch{return fallback}};
   const set=(name,value)=>{try{localStorage.setItem(name,value);return true}catch{return false}};
   const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-  const allowedMode=['original','follow','custom'];
+  const allowedMode=['original','follow','custom','vscode'];
   const allowedGlass=['clear','mist','quiet'];
   const format={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',avif:'image/avif',mp4:'video/mp4',webm:'video/webm'};
   let mode=get(pref+'mode','follow'),glass=get(pref+'glass','mist'),stopped=get(pref+'pause','0')==='1',seq=0,media,scene,objectURLs=[],db;
@@ -40,7 +40,7 @@
     if(media){clock?.save(media);media.pause();media.removeAttribute('src');media.load();}
     scene?.remove();media=scene=null;
     objectURLs.forEach(url=>URL.revokeObjectURL(url));objectURLs=[];
-    delete root.dataset.bfInnerScene;
+    delete root.dataset.bfInnerScene;delete root.dataset.bfVscode;
   }
   const blobURL=blob=>{const url=URL.createObjectURL(blob);objectURLs.push(url);return url};
   function play(){
@@ -74,6 +74,9 @@
   }
   async function choose(){
     const id=++seq;
+    let parentDark=false;
+    if(scope==='write'&&mode==='follow'&&window.parent!==window){try{parentDark=!!parent.document.documentElement.dataset.bfVscode;}catch{}}
+    if(mode==='vscode'||mode==='follow'&&(get('bf.appearance.mode','wallpaper')==='vscode'||parentDark)){release();root.dataset.bfVscode='1';return;}
     if(mode==='original'){release();return;}
     let source=null;
     if(mode==='custom')source=fromRecord(await access('get','wallpaper:'+scope).catch(()=>null));
@@ -122,7 +125,8 @@
   const dialog=document.createElement('dialog');dialog.id='bf-inner-appearance';dialog.setAttribute('aria-labelledby','bf-inner-title');
   dialog.innerHTML='<header class="bf-inner-settings-head"><h2 id="bf-inner-title">本页背景</h2><form method="dialog"><button type="submit">关闭</button></form></header>'+
     '<p>设置只保存在这个浏览器。不同栏目可以用不同背景。</p>'+
-    '<fieldset><legend>背景模式</legend><label><input type="radio" name="inner-mode" value="follow">跟随首页</label><label><input type="radio" name="inner-mode" value="original">原版</label><label><input type="radio" name="inner-mode" value="custom">自定义</label></fieldset>'+
+    '<fieldset><legend>背景模式</legend><label><input type="radio" name="inner-mode" value="follow">跟随首页</label><label><input type="radio" name="inner-mode" value="original">原版</label><label><input type="radio" name="inner-mode" value="vscode">深灰 · VS Code</label><label><input type="radio" name="inner-mode" value="custom">自定义</label></fieldset>'+
+    '<button type="button" id="bf-vscode-default">设为全站深灰默认</button><p class="bf-vscode-help">仅更改本浏览器的背景模式，保留所有壁纸。</p>'+
     '<fieldset><legend>透底</legend><label><input type="radio" name="inner-glass" value="clear">清透</label><label><input type="radio" name="inner-glass" value="mist">柔雾</label><label><input type="radio" name="inner-glass" value="quiet">沉静</label></fieldset>'+
     '<label for="bf-inner-file">选图片或视频</label><input id="bf-inner-file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.mp4,.webm">'+
     '<label class="bf-inner-pause"><input type="checkbox" id="bf-inner-pause">暂停动态背景</label><p role="status" id="bf-inner-status"></p>';
@@ -132,6 +136,11 @@
   const sync=()=>{inputs('inner-mode').forEach(r=>r.checked=r.value===mode);inputs('inner-glass').forEach(r=>r.checked=r.value===glass);pause.checked=stopped;};
   const report=s=>status.textContent=s;
   opener.addEventListener('click',()=>{sync();report('');dialog.showModal();});
+  dialog.querySelector('#bf-vscode-default').addEventListener('click',async()=>{
+    let saved=set('bf.appearance.mode','vscode');
+    for(const area of ['docs','write','archives','categories','tags','about','article'])saved=set('bf.scene.'+area+'.mode','follow')&&saved;
+    mode='follow';sync();await choose();report(saved?'全站默认已设为深灰。原壁纸保留，可随时切回。':'浏览器未允许保存，暂时只预览。');
+  });
   dialog.addEventListener('change',async e=>{
     const input=e.target;
     if(input.name==='inner-mode'&&allowedMode.includes(input.value)){
@@ -158,12 +167,16 @@
     finally{file.disabled=false;}
   });
   document.addEventListener('visibilitychange',play);document.addEventListener('resume',play);
+  window.addEventListener('storage',e=>{
+    if(e.key===pref+'mode'){const next=get(pref+'mode','follow');mode=allowedMode.includes(next)?next:'follow';sync();choose();}
+    else if(e.key==='bf.appearance.mode'&&mode==='follow')choose();
+  });
   window.addEventListener('focus',play);window.addEventListener('pageshow',e=>{if(e.persisted&&mode==='follow')choose();else play();});reduce.addEventListener('change',play);
   window.addEventListener('pagehide',()=>{clock?.save(media);media?.pause();});
   if(scope==='write'&&window.parent!==window){
     try{
       const watch=new MutationObserver(()=>{if(mode==='follow')choose();});
-      watch.observe(parent.document.documentElement,{attributes:true,attributeFilter:['data-bf-inner-scene']});
+      watch.observe(parent.document.documentElement,{attributes:true,attributeFilter:['data-bf-inner-scene','data-bf-vscode']});
       window.addEventListener('pagehide',()=>watch.disconnect(),{once:true});
     }catch{}
   }

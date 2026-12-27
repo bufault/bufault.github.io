@@ -58,7 +58,7 @@
    const item=current;
    clock?.save(movie);
    const [blob,poster]=clock?[]:await Promise.all([loadFile(item.video,'video/mp4'),loadFile(item.poster,'image/jpeg')]);
-   await remember(item,blob,poster);location.assign('/');
+   await remember(item,blob,poster);try{localStorage.setItem('bf.appearance.mode','wallpaper');}catch{}location.assign('/');
   }catch(error){
    report(error?.name==='QuotaExceededError'?'浏览器存储空间不足。':error?.message||'未能保存壁纸。');
    busy=false;apply.disabled=false;buttons.forEach(b=>b.disabled=false);
