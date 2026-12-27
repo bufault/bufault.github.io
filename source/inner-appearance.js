@@ -131,6 +131,7 @@
     '<label for="bf-inner-file">选图片或视频</label><input id="bf-inner-file" type="file" accept=".jpg,.jpeg,.png,.webp,.avif,.mp4,.webm">'+
     '<label class="bf-inner-pause"><input type="checkbox" id="bf-inner-pause">暂停动态背景</label><p role="status" id="bf-inner-status"></p>';
   body.append(dialog);
+  window.bfBrightness?.mount(dialog);
   const status=dialog.querySelector('#bf-inner-status'),file=dialog.querySelector('#bf-inner-file'),pause=dialog.querySelector('#bf-inner-pause');
   const inputs=name=>[...dialog.querySelectorAll('input[name="'+name+'"]')];
   const sync=()=>{inputs('inner-mode').forEach(r=>r.checked=r.value===mode);inputs('inner-glass').forEach(r=>r.checked=r.value===glass);pause.checked=stopped;};

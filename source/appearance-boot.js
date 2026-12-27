@@ -1,5 +1,61 @@
 (() => {
  const root=document.documentElement;
+ // A single browser-local surface brightness preference shared by all routes and frames.
+ const brightnessKey='bf.appearance.brightness';
+ const normalizeBrightness=value=>{
+   const n=Number(value);
+   return value===null||value===''||!Number.isFinite(n)?100:Math.max(60,Math.min(160,Math.round(n/5)*5));
+ };
+ let brightness=100;
+ const readBrightness=()=>{try{return normalizeBrightness(localStorage.getItem(brightnessKey))}catch{return brightness}};
+ function paintBrightness(value){
+   brightness=normalizeBrightness(value);
+   const d=brightness-100;
+   root.style.setProperty('--bf-bright-tone',d<0?'black':'white');
+   root.style.setProperty('--bf-bright-mix',Math.abs(d)*(d<0?.25:.30)+'%');
+   root.style.setProperty('--bf-bright-muted-mix',Math.max(0,d)*.30+'%');
+   root.style.setProperty('--bf-bright-shift',String(d*.24));
+   root.style.setProperty('--bf-wall-brightness',String(1+d*(d<0?.006:.004)));
+   if(brightness===100)delete root.dataset.bfBrightness;
+   else root.dataset.bfBrightness=String(brightness);
+   for(const control of document.querySelectorAll('[data-bf-brightness-control]')){
+     const range=control.querySelector('input'),output=control.querySelector('output');
+     range.value=String(brightness);range.setAttribute('aria-valuetext',brightness+'%');output.value=brightness+'%';
+   }
+ }
+ paintBrightness(readBrightness());
+ function saveBrightness(value){
+   paintBrightness(value);
+   let saved=true;
+   try{if(brightness===100)localStorage.removeItem(brightnessKey);else localStorage.setItem(brightnessKey,String(brightness));}catch{saved=false;}
+   // Storage events synchronize tabs and same-origin embedded readers; also mirror
+   // preview into an already-open frame when storage is unavailable.
+   if(!saved){
+     for(const frame of document.querySelectorAll('iframe'))try{if(frame.contentWindow.location.origin===location.origin)frame.contentWindow.bfBrightness?.preview(brightness)}catch{}
+     if(parent!==window)try{if(parent.location.origin===location.origin)parent.bfBrightness?.preview(brightness)}catch{}
+   }
+   return saved;
+ }
+ window.addEventListener('storage',event=>{if(event.key===brightnessKey||event.key===null)paintBrightness(readBrightness())});
+ window.addEventListener('pageshow',event=>{if(event.persisted)paintBrightness(readBrightness())});
+ window.bfBrightness={
+   preview:paintBrightness,
+   mount(dialog){
+     if(!dialog||dialog.querySelector('[data-bf-brightness-control]'))return;
+     const control=document.createElement('section');control.className='bf-brightness-control';control.dataset.bfBrightnessControl='';
+     const id=dialog.id+'-brightness';
+     control.innerHTML='<div class="bf-brightness-heading"><label for="'+id+'">全站亮度</label><output for="'+id+'">100%</output><button type="button">恢复默认</button></div>'+
+       '<input type="range" id="'+id+'" min="60" max="160" step="5" value="100" aria-describedby="'+id+'-hint">'+
+       '<p id="'+id+'-hint" class="bf-brightness-hint">适用于首页、笔记及所有栏目，仅保存在本浏览器。</p>';
+     const input=control.querySelector('input'),hint=control.querySelector('p');
+     const apply=value=>{const saved=saveBrightness(value);hint.textContent=saved?'适用于首页、笔记及所有栏目，仅保存在本浏览器。':'浏览器不允许保存，当前仅预览。'};
+     input.addEventListener('input',()=>apply(input.value));
+     control.querySelector('button').addEventListener('click',()=>apply(100));
+     const first=dialog.querySelector('fieldset');
+     if(first)first.after(control);else dialog.prepend(control);
+     paintBrightness(brightness);
+   }
+ };
  try{
    const glass=localStorage.getItem('bf.appearance.glass');
    if(['clear','mist','quiet'].includes(glass))root.dataset.bfGlass=glass;

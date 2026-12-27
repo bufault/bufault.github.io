@@ -193,3 +193,24 @@ body.arranging #deleteCurrent{display:none}
 #arrangeChapters{gap:8px}
 @media(max-width:600px){.chapter-fold{width:34px;height:34px;min-height:34px}.arrange-chapter-head{column-gap:4px}}
 @media(prefers-reduced-motion:reduce){.chapter-fold,.chapter-fold span{transition:none}}
+
+/* Direct chapter drag: edges reorder, the center nests the entire subtree. */
+.arrange-chapter[data-chapter-drop]{position:relative}
+.arrange-chapter[data-chapter-drop="inside"]{outline:2px solid var(--bf-accent,var(--rose));outline-offset:-2px;background:color-mix(in srgb,var(--rose) 12%,transparent)}
+.arrange-chapter:is([data-chapter-drop="before"],[data-chapter-drop="after"])::before{content:"";position:absolute;inset-inline:0;height:3px;border-radius:3px;background:var(--bf-accent,var(--rose));pointer-events:none}
+.arrange-chapter[data-chapter-drop="before"]::before{top:-5px}
+.arrange-chapter[data-chapter-drop="after"]::before{bottom:-5px}
+.arrange-chapter[data-chapter-drop]::after{content:attr(data-chapter-drop-label);position:absolute;z-index:4;inset-inline-end:9px;top:-8px;transform:translateY(-100%);border:1px solid var(--line);border-radius:5px;padding:3px 7px;background:var(--paper);color:var(--ink);font-size:12px;white-space:nowrap;pointer-events:none}
+.arrange-chapter[data-chapter-drop="invalid"]{outline:1px dashed var(--note-red,#ad3c4a);outline-offset:-2px}
+
+/* Empty sections are compact. The drop zone grows only while dragging a note. */
+.arrange-chapter-body .arrange-notes:empty{min-height:0;margin-top:0}
+.arrange-note-dragging .arrange-chapter-body .arrange-notes:empty{min-height:34px;margin-top:5px;border:1px dashed var(--line);border-radius:7px;position:relative}
+.arrange-note-dragging .arrange-chapter-body .arrange-notes:empty::before{content:"拖入笔记";color:var(--muted);font-size:12px;position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+
+/* Click the chapter row or title to fold; editing remains an explicit action. */
+.arrange-chapter-head{cursor:pointer}
+.arrange-chapter-head .arrange-title[readonly]{cursor:pointer;user-select:none}
+.arrange-chapter-head .arrange-title:not([readonly]){cursor:text}
+.arrange-chapter-head .chapter-drag{cursor:grab}
+.arrange-chapter-head:hover .chapter-fold:not(:disabled){color:var(--ink);background:color-mix(in srgb,var(--rose) 9%,transparent)}

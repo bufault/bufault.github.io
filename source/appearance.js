@@ -55,6 +55,7 @@
     if(!main||!dialog){dispose?.();dispose=undefined;return;}
     if(dialog.dataset.wired)return;
     dispose?.();dialog.dataset.wired='true';
+    window.bfBrightness?.mount(dialog);
     const open=document.getElementById('bf-appearance-open'), file=document.getElementById('bf-wallpaper-file'), reset=document.getElementById('bf-wallpaper-reset');
     const pause=document.getElementById('bf-pause-motion'), status=document.getElementById('bf-appearance-status');
     try { pause.checked=localStorage.getItem('bf.appearance.pause')==='1'; } catch {}
