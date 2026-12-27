@@ -59,7 +59,7 @@
   }
   const findCard = (id, sec) => {
     const entries = cardsByNote.get(id) || [];
-    return entries.find(card => sec && card.dataset.sec === sec) || entries.find(card => !card.hidden) || entries[0];
+    return entries.find(card => sec && card.dataset.sec === sec) || entries.find(card=>sec&&withinSection(card.dataset.sec,sec)&&!card.hidden) || entries.find(card=>sec&&withinSection(card.dataset.sec,sec)) || entries.find(card => !card.hidden) || entries[0];
   };
   const entryLinks = $$('.toc-item');
   const entryLinkById = new Map(entryLinks.map(link => [link.dataset.entry, link]));
@@ -78,6 +78,11 @@
     const key = chapter.dataset.sec;
     chapterInfo.set(key, {
       n: key,
+      row:chapter,
+      title:$('.st',chapter).textContent,
+      path:$('.st',chapter).textContent.split('/').map(s=>s.trim()).filter(Boolean).join(' / '),
+      descendants:new Set([key]),
+      matchCount:0,
       button: $('.toc-chapter-btn', chapter),
       fold: $('.fold-btn', chapter),
       sub: $('.toc-sub', chapter),
@@ -85,6 +90,9 @@
       items: $$('.toc-item', chapter).map(link => ({ link, card: cardByEntry.get(link.dataset.entry) })),
     });
   }
+
+  for(const chapter of chapterInfo.values())for(const child of chapterInfo.values())if(chapter.path&&child.path.startsWith(chapter.path+' / '))chapter.descendants.add(child.n);
+  const withinSection=(entry,section)=>!section||entry===section||!!chapterInfo.get(section)?.descendants.has(entry);
 
   // Stable chapter IDs remain independent of display hierarchy. Build a
   // complete tree, including non-adjacent descendants and parents with notes.
@@ -103,19 +111,28 @@
   function mountTree(node,host){
     for(const child of node.children.values()){
       let parent=host;
-      if(child.children.size){
+      if(child.rows.length){
+        // A configured chapter keeps its own identity, even if it has no
+        // direct notes. Its own list also contains all actual subchapters.
+        for(const row of child.rows){
+          $('.st',row).textContent=child.name;
+          $('.st',row).title=chapterInfo.get(row.dataset.sec).title;
+          host.append(row);
+        }
+        parent=chapterInfo.get(child.rows[0].dataset.sec).sub;
+      }else if(child.children.size){
+        // An implied path segment is only a grouping label, not a saved chapter.
         const folder=document.createElement('details'),summary=document.createElement('summary');
         folder.className='toc-folder';folder.open=true;summary.textContent=child.name;folder.append(summary);host.append(folder);parent=folder;
-      }
-      for(const row of child.rows){
-        $('.st',row).textContent=child.children.size?'本章笔记':child.name;
-        parent.append(row);
       }
       mountTree(child,parent);
     }
   }
   const chapterHost=$('#sectionFilters');
   if(chapterHost)mountTree(treeRoot,chapterHost);
+  for(const chapter of chapterInfo.values()){
+    chapter.fold.hidden=!chapter.items.length&&chapter.descendants.size===1;
+  }
   const allButton = $('#allSections');
   const allCount = $('#allCount');
   const typeChips = $$('[data-type-filter]');
@@ -200,11 +217,13 @@
   const updateTocOpen = () => {
     const activeChapter = activeCard?.dataset.sec || '';
     for (const chapter of chapterInfo.values()) {
-      let open = state.sec ? chapter.n === state.sec : chapter.n === activeChapter;
+      let open = !!activeChapter&&withinSection(activeChapter,chapter.n) || !!state.sec&&withinSection(state.sec,chapter.n);
       if (manualFolds.has(chapter.n)) open = manualFolds.get(chapter.n);
+      if(state.q.trim()&&chapter.matchCount)open=true;
       chapter.sub.hidden = !open;
       chapter.fold.classList.toggle('open', open);
       chapter.fold.setAttribute('aria-expanded', String(open));
+      chapter.fold.setAttribute('aria-label',(open?'收起 ':'展开 ')+chapter.title);
     }
   };
 
@@ -362,7 +381,7 @@
 
     for (const card of cards) {
       const id = keyOf(card);
-      const show = baseVisible.get(card) && !included.has(id) && (!state.sec || card.dataset.sec === state.sec);
+      const show = baseVisible.get(card) && !included.has(id) && withinSection(card.dataset.sec,state.sec);
       card.hidden = !show;
       if (show) included.add(id);
     }
@@ -370,19 +389,20 @@
       const inBlock = $$('.card', block);
       const visibleInBlock = inBlock.filter(card => baseVisible.get(card)).length;
       const shownInBlock = inBlock.some(card => !card.hidden);
-      block.hidden = !shownInBlock || !!(state.sec && block.dataset.sec !== state.sec);
+      block.hidden = !shownInBlock;
       const countEl = $('.chapter-count', block);
       if (countEl) countEl.textContent = `${visibleInBlock} 条`;
     }
+    const filtering=!!terms.length||!!state.type.size||!!state.tag.size;
     for (const chapter of chapterInfo.values()) {
-      let count = 0;
-      for (const { link, card } of chapter.items) {
-        const visible = !!baseVisible.get(card);
-        link.hidden = !visible;
-        if (visible) count++;
-      }
-      chapter.countEl.textContent = String(count);
-      chapter.button.classList.toggle('is-empty', count === 0);
+      for (const { link, card } of chapter.items) link.hidden=!baseVisible.get(card);
+      const references=new Set();
+      for(const sec of chapter.descendants)for(const {card} of chapterInfo.get(sec).items)if(baseVisible.get(card))references.add(keyOf(card));
+      const count=references.size;
+      chapter.matchCount=count;
+      chapter.countEl.textContent=String(count);
+      chapter.button.classList.toggle('is-empty',count===0);
+      chapter.row.hidden=filtering&&count===0&&!(state.sec&&withinSection(state.sec,chapter.n));
     }
     if (allCount) allCount.textContent = String(matches.size);
     const visibleCards = renderedCards = cards.filter(card => !card.hidden);
@@ -413,7 +433,7 @@
         : '';
     }
     for(const group of $$('.toc-folder')){
-      group.hidden=!$$('.toc-item',group).some(link=>!link.hidden);
+      group.hidden=filtering&&!$$('.toc-chapter',group).some(row=>!row.hidden);
       if(state.q||group.querySelector('[aria-pressed="true"]'))group.open=true;
     }
     syncControls();
@@ -555,7 +575,7 @@
     const previousSec=state.sec,old=current,oldScroll=scrollY;
     if(chapter!==undefined)state.sec=chapterInfo.has(chapter)?chapter:'';
     const card=findCard(key,state.sec);
-    if(card&&state.sec&&card.dataset.sec!==state.sec)state.sec='';
+    if(card&&!withinSection(card.dataset.sec,state.sec))state.sec='';
     if(previousSec!==state.sec){manualFolds.clear();applyFilters({syncLocation:false})}
     if(!card&&!['home','editor','submitted'].includes(key))key='home'
     if(key==='submitted'&&!$('#publishedPreview'))key='home'
@@ -635,11 +655,12 @@
   function goToCard(card,chapter){
     if(!card)return;
     closeOutline();
+    const scope=state.sec&&withinSection(card.dataset.sec,state.sec)?state.sec:chapter;
     if(readingMode==='flow'){
-      // The unfiltered overview stays one stream even when opened through the directory.
-      jumpInFlow(keyOf(card),{chapter:state.sec?chapter:undefined});
-    }else if(window.bfSlide)window.bfSlide(()=>switchTo(keyOf(card),true,chapter));
-    else switchTo(keyOf(card),true,chapter);
+      // Preserve an already-selected parent scope when opening a descendant.
+      jumpInFlow(keyOf(card),{chapter:state.sec?scope:undefined});
+    }else if(window.bfSlide)window.bfSlide(()=>switchTo(keyOf(card),true,scope));
+    else switchTo(keyOf(card),true,scope);
   }
   readerModes.addEventListener('click',event=>{
     const next=event.target.closest('button[data-read-mode]')?.dataset.readMode;

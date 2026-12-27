@@ -172,7 +172,6 @@ function makeChapters(notes, outline) {
       firstRefs.add(file)
       chapterNotes.push({ ...note, entryId, search: `${item.title} ${note.search}`.toLowerCase() })
     }
-    if (!chapterNotes.length) continue
     chapters.push({ id: item.id, title: item.title, notes: chapterNotes })
   }
   chapters.forEach((chapter, index) => {
@@ -236,7 +235,7 @@ function sidebarHtml(chapters, tags) {
 }
 
 function cardsHtml(chapters) {
-  return chapters.map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
+  return chapters.filter(chapter=>chapter.notes.length).map(chapter => `<section class="chapter-block" data-sec="${escapeHtml(chapter.id)}">
     <div class="chapter-title"><span class="chapter-no">${chapter.no}.</span><h2>${escapeHtml(chapter.title)}</h2><span class="chapter-count">${chapter.notes.length} 条</span></div>
     ${chapter.notes.map(note => `<article class="card${note.type === '知识点笔记' ? ' knowledge-note' : ''}" data-file="${escapeHtml(note.file)}" id="${note.entryId}" data-note="${note.id}" data-sec="${escapeHtml(chapter.id)}" data-type="${escapeHtml(note.type)}" data-tags="${escapeHtml(JSON.stringify(note.tags))}" data-search="${escapeHtml(note.search)}">
       <header class="card-head">
