@@ -109,7 +109,9 @@
     node.rows.push(chapter);
   }
   function mountTree(node,host){
+    let siblingNo=0;
     for(const child of node.children.values()){
+      siblingNo++;
       let parent=host;
       if(child.rows.length){
         // A configured chapter keeps its own identity, even if it has no
@@ -123,7 +125,7 @@
       }else if(child.children.size){
         // An implied path segment is only a grouping label, not a saved chapter.
         const folder=document.createElement('details'),summary=document.createElement('summary');
-        folder.className='toc-folder';folder.open=true;summary.textContent=child.name;folder.append(summary);host.append(folder);parent=folder;
+        folder.className='toc-folder';folder.open=true;summary.textContent=siblingNo+'.'+' '+child.name;folder.append(summary);host.append(folder);parent=folder;
       }
       mountTree(child,parent);
     }

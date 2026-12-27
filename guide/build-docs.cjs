@@ -174,11 +174,21 @@ function makeChapters(notes, outline) {
     }
     chapters.push({ id: item.id, title: item.title, notes: chapterNotes })
   }
-  chapters.forEach((chapter, index) => {
-    chapter.no = index + 1
+  // Chapter numbers belong to the siblings in each configured path,
+  // not to the flattened list. Readers and the sidebar share these numbers.
+  const numberRoot = { children: new Map() }
+  for (const chapter of chapters) {
+    const parts = chapter.title.split('/').map(part => part.trim()).filter(Boolean)
+    if (!parts.length) parts.push(chapter.title)
+    let node = numberRoot
+    for (const part of parts) {
+      if (!node.children.has(part)) node.children.set(part, { no: node.children.size + 1, children: new Map() })
+      node = node.children.get(part)
+    }
+    chapter.no = node.no
     chapter.number = String(chapter.no)
     chapter.notes.forEach((note, noteIndex) => { note.no = noteIndex + 1 })
-  })
+  }
   return chapters
 }
 
