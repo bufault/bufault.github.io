@@ -182,3 +182,14 @@ body.arranging #deleteCurrent{display:none}
  .arrange-chapter[data-depth]{margin-inline-start:calc(var(--chapter-indent) * .32)}
  .arrange-chapter-actions{flex-wrap:wrap}
 }
+
+/* Keep the arrangement cards, but show only expanded chapter contents. */
+.chapter-fold{display:grid;place-items:center;flex:none;width:32px;height:32px;min-height:32px;padding:0;color:var(--muted);border-radius:7px;transition:background .2s,color .2s}
+.chapter-fold span{width:8px;height:8px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;transform:rotate(-45deg);transition:transform .27s cubic-bezier(.25,.60,.30,1)}
+.chapter-fold[aria-expanded="true"] span{transform:rotate(45deg) translate(-2px,-2px)}
+.chapter-fold:focus-visible{outline:2px solid var(--rose);outline-offset:1px}
+.arrange-chapter[data-open="false"]{padding-block:8px}
+.arrange-chapter[data-open="false"] .arrange-title{padding-block:4px}
+#arrangeChapters{gap:8px}
+@media(max-width:600px){.chapter-fold{width:34px;height:34px;min-height:34px}.arrange-chapter-head{column-gap:4px}}
+@media(prefers-reduced-motion:reduce){.chapter-fold,.chapter-fold span{transition:none}}

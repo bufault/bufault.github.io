@@ -16,6 +16,8 @@ const $=id=>document.getElementById(id), md=new MarkdownIt({html:false}).use(not
 const fields=['title','kind','tags','body'],repo='bufault.github.io',drafts='bufault-drafts',outlinePath='/contents/source/_data/docs-outline.yml',groupOrder=['知识点笔记','错题记录','阶段总结']
 const prefix='bf.note.2.',tokenKey='bf.pat.1',id=()=>Date.now()+'-'+Math.random().toString(36).slice(2,9)
 let note,token='',busy=false,mode='write',arrangeSortables=[],arrangeSyncTimer=0
+const arrangeOpen=new Set()
+let arrangeFoldInitialized=false,arrangeRevealId='',arrangeFoldAnimations=[]
 const arrange={loaded:false,loading:false,saving:false,error:'',status:'',chapters:[],notesByFile:new Map(),eligible:[],outlineSha:'',baseline:'[]',dirty:false,history:[],requestId:0,focusChapterId:''}
 const status=s=>$('status').textContent=s
 const storedToken=()=>{try{return localStorage.getItem(tokenKey)||''}catch{return ''}}
@@ -260,6 +262,7 @@ $('logout').onclick=()=>{
   arrange.notesByFile=new Map()
   arrange.history=[]
   arrange.dirty=false
+  arrangeOpen.clear();arrangeFoldInitialized=false;arrangeRevealId=''
   renderArrange()
  }
 }
@@ -994,6 +997,13 @@ async function loadArrange(){
   const [outline,notes]=await Promise.all([readArrangeOutline(),fetchEligibleArrangeNotes()])
   if(request!==arrange.requestId)return
   arrange.chapters=hierarchyOrder(outline.chapters)
+  if(!arrangeFoldInitialized){
+   arrangeFoldInitialized=true
+   try{
+    const reading=embedded?parent.document.querySelector('.toc-chapter-btn.selected,.toc-chapter-btn[aria-pressed="true"]')?.dataset.sec:query.get('sec')
+    if(reading)revealArrangeChapter(arrangeChapter(reading),true)
+   }catch{}
+  }
   arrange.outlineSha=outline.sha
   arrange.eligible=notes
   arrange.notesByFile=new Map(notes.map(note=>[note.file,note]))
@@ -1060,6 +1070,31 @@ function hierarchyOrder(chapters){
  const flatten=node=>[...node.rows,...[...node.children.values()].flatMap(flatten)]
  return flatten(root)
 }
+function revealArrangeChapter(chapter,openSelf=false){
+ if(!chapter)return
+ for(const parent of arrange.chapters)if(isChildPath(chapter.title,parent.title))arrangeOpen.add(parent.id)
+ if(openSelf)arrangeOpen.add(chapter.id)
+ if($('arrangeFind').value.trim())arrangeRevealId=chapter.id
+}
+function toggleArrangeFold(section){
+ if($('arrangeFind').value.trim())return
+ const chapterId=section.dataset.chapterId
+ for(const anim of arrangeFoldAnimations)anim.cancel()
+ arrangeFoldAnimations=[]
+ const cards=[...$('arrangeChapters').querySelectorAll('.arrange-chapter')]
+ const before=new Map(cards.filter(card=>!card.hidden).map(card=>[card,card.getBoundingClientRect().top]))
+ if(arrangeOpen.has(chapterId))arrangeOpen.delete(chapterId);else arrangeOpen.add(chapterId)
+ filterArrangeRows(true)
+ if(window.bfMotionReduced?.()||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const timing={duration:270,easing:'cubic-bezier(.25,.60,.30,1)'}
+ for(const card of cards){
+  if(card.hidden)continue
+  const prior=before.get(card),delta=prior===undefined?0:prior-card.getBoundingClientRect().top
+  if(prior===undefined)arrangeFoldAnimations.push(card.animate([{opacity:0},{opacity:1}],timing))
+  else if(Math.abs(delta)>1)arrangeFoldAnimations.push(card.animate([{transform:`translateY(${delta}px)`},{transform:'translateY(0)'}],timing))
+ }
+ if(arrangeOpen.has(chapterId))arrangeFoldAnimations.push(section.querySelector('.arrange-chapter-body').animate([{opacity:0},{opacity:1}],timing))
+}
 let movingChapterId=''
 function addChildChapter(parentId){
  const parent=arrangeChapter(parentId)
@@ -1071,6 +1106,7 @@ function addChildChapter(parentId){
  let at=arrange.chapters.findIndex(c=>c.id===parentId)+1
  for(let i=at;i<arrange.chapters.length;i++)if(isChildPath(arrange.chapters[i].title,parent.title))at=i+1
  arrange.chapters.splice(at,0,{id:chapterId,title,notes:[]})
+ revealArrangeChapter(arrangeChapter(chapterId),true)
  arrange.focusChapterId=chapterId;markArrangeDirty();renderArrange()
 }
 function openChapterMove(chapterId){
@@ -1102,7 +1138,7 @@ function moveChapter(){
  let at=others.length
  if(parent){at=others.findIndex(c=>c.id===parent.id)+1;for(let i=at;i<others.length;i++)if(isChildPath(others[i].title,parent.title))at=i+1}
  others.splice(at,0,...subtree)
- arrange.chapters=others;markArrangeDirty();$('chapterMoveDialog').close();renderArrange()
+ arrange.chapters=others;revealArrangeChapter(chapter);markArrangeDirty();$('chapterMoveDialog').close();renderArrange()
 }
 $('chapterMoveCancel').onclick=()=>$('chapterMoveDialog').close()
 $('chapterMoveConfirm').onclick=moveChapter
@@ -1111,6 +1147,7 @@ function addArrangeChapter(){
  pushArrangeHistory()
  const chapterId=freshArrangeId()
  arrange.chapters.push({id:chapterId,title:'新章节',notes:[]})
+ revealArrangeChapter(arrangeChapter(chapterId),true)
  arrange.focusChapterId=chapterId
  markArrangeDirty()
  renderArrange()
@@ -1130,10 +1167,12 @@ function chapterRowHtml(chapter,index,total){
  const parentName=chapterParts(chapter.title).slice(0,-1).join(' / ')
  const siblings=arrange.chapters.filter(c=>chapterParts(c.title).slice(0,-1).join(' / ')===parentName)
  const siblingIndex=siblings.indexOf(chapter)
- return `<section class="arrange-chapter" data-depth="${Math.min(8,Math.max(0,chapterParts(chapter.title).length-1))}" data-chapter-id="${esc(chapter.id)}"><div class="arrange-chapter-head"><span class="chapter-drag" aria-hidden="true">⋮⋮</span><input class="arrange-title" data-chapter-id="${esc(chapter.id)}" value="${esc(chapter.title)}" aria-label="章节标题" placeholder="章节标题"><span class="arrange-count">${chapter.notes.length} 篇</span><div class="arrange-chapter-actions"><button type="button" data-action="chapter-child" title="在本章下创建子章节">＋ 子章节</button><button type="button" data-action="chapter-move" title="移动整章及子章节">移动…</button><button type="button" data-action="chapter-up" title="上移同级章节" aria-label="上移章节"${siblingIndex===0?' disabled':''}>↑</button><button type="button" data-action="chapter-down" title="下移同级章节" aria-label="下移章节"${siblingIndex===siblings.length-1?' disabled':''}>↓</button><button type="button" data-action="chapter-delete">删除</button></div></div><div class="arrange-notes" data-notes-list="chapter" data-chapter-id="${esc(chapter.id)}">${rows}</div>${chapter.notes.length?'':'<p class="arrange-empty small">还没有笔记，把候选区的笔记拖到这里。</p>'}</section>`
+ return `<section class="arrange-chapter" data-depth="${Math.min(8,Math.max(0,chapterParts(chapter.title).length-1))}" data-chapter-id="${esc(chapter.id)}"><div class="arrange-chapter-head"><button type="button" class="chapter-fold" data-action="chapter-fold" aria-expanded="false" aria-controls="arrange-body-${esc(chapter.id)}" aria-label="展开 ${esc(chapter.title)}"><span aria-hidden="true"></span></button><span class="chapter-drag" aria-hidden="true">⋮⋮</span><input class="arrange-title" data-chapter-id="${esc(chapter.id)}" value="${esc(chapter.title)}" aria-label="章节标题" placeholder="章节标题"><span class="arrange-count">${chapter.notes.length} 篇</span><div class="arrange-chapter-actions"><button type="button" data-action="chapter-child" title="在本章下创建子章节">＋ 子章节</button><button type="button" data-action="chapter-move" title="移动整章及子章节">移动…</button><button type="button" data-action="chapter-up" title="上移同级章节" aria-label="上移章节"${siblingIndex===0?' disabled':''}>↑</button><button type="button" data-action="chapter-down" title="下移同级章节" aria-label="下移章节"${siblingIndex===siblings.length-1?' disabled':''}>↓</button><button type="button" data-action="chapter-delete">删除</button></div></div><div class="arrange-chapter-body" id="arrange-body-${esc(chapter.id)}"><div class="arrange-notes" data-notes-list="chapter" data-chapter-id="${esc(chapter.id)}">${rows}</div>${chapter.notes.length?'':'<p class="arrange-empty small">还没有笔记，把候选区的笔记拖到这里。</p>'}</div></section>`
 }
 let arrangeListsReady=false;
 function renderArrangeLists(){
+ for(const anim of arrangeFoldAnimations)anim.cancel()
+ arrangeFoldAnimations=[]
  arrangeListsReady=true;
  destroyArrangeSortables()
  $('arrangeChapters').innerHTML=arrange.chapters.length
@@ -1151,6 +1190,26 @@ function renderArrangeLists(){
   if(input){input.focus();if(input.select)input.select()}
   arrange.focusChapterId=''
  }
+}
+function queueArrangeChapterSync({item}){
+ clearTimeout(arrangeSyncTimer)
+ arrangeSyncTimer=setTimeout(()=>{
+  if(!arrange.loaded||arrange.loading||arrange.saving)return
+  const chapter=arrangeChapter(item.dataset.chapterId)
+  if(!chapter)return
+  const parentOf=c=>chapterParts(c.title).slice(0,-1).join(' / ')
+  const siblings=arrange.chapters.filter(c=>parentOf(c)===parentOf(chapter))
+  const ordered=[...$('arrangeChapters').children].map(el=>arrangeChapter(el.dataset.chapterId)).filter(c=>c&&siblings.includes(c))
+  const index=ordered.indexOf(chapter),oldIndex=siblings.indexOf(chapter)
+  if(index===oldIndex){arrange.history.pop();renderArrange();return}
+  const moving=arrange.chapters.filter(c=>c===chapter||isChildPath(c.title,chapter.title))
+  const others=arrange.chapters.filter(c=>!moving.includes(c))
+  let at
+  if(index<oldIndex)at=others.indexOf(ordered[index+1])
+  else{const prior=ordered[index-1];at=others.indexOf(prior)+1;while(at<others.length&&isChildPath(others[at].title,prior.title))at++}
+  others.splice(at,0,...moving);arrange.chapters=others
+  markArrangeDirty();renderArrange()
+ },0)
 }
 function queueArrangeSync(){
  clearTimeout(arrangeSyncTimer)
@@ -1185,11 +1244,16 @@ function setupArrangeSortables(){
    draggable:'.arrange-chapter',
    ghostClass:'arrange-ghost',
    chosenClass:'arrange-chosen',
+   onMove:({dragged,related})=>{
+    const a=arrangeChapter(dragged.dataset.chapterId),b=arrangeChapter(related?.dataset?.chapterId)
+    return !b||chapterParts(a?.title).slice(0,-1).join(' / ')===chapterParts(b.title).slice(0,-1).join(' / ')
+   },
    onStart:pushArrangeHistory,
-   onEnd:queueArrangeSync,
+   onEnd:queueArrangeChapterSync,
   }))
  }
  for(const list of $('arrangeMain').querySelectorAll('.arrange-notes[data-notes-list]')){
+  if(list.closest('[hidden]'))continue
   arrangeSortables.push(Sortable.create(list,{
    animation:window.bfMotionReduced?.()?0:280,
    easing:'cubic-bezier(.25,.60,.30,1)',
@@ -1276,6 +1340,7 @@ function onArrangeClick(event){
  if(action==='add-chapter'){addArrangeChapter();return}
  const chapterEl=button.closest('.arrange-chapter')
  const noteEl=button.closest('.arrange-note')
+ if(action==='chapter-fold'&&chapterEl){toggleArrangeFold(chapterEl);return}
  if(action==='note-delete'&&noteEl){run(()=>deleteArrangeNote(noteEl.dataset.file))();return}
  if(action==='note-place'&&noteEl){openPlacement(noteEl.dataset.file,chapterEl?.dataset.chapterId||'');return}
  if(action==='chapter-child'&&chapterEl){addChildChapter(chapterEl.dataset.chapterId);return}
@@ -1329,19 +1394,36 @@ function onArrangeClick(event){
   renderArrange()
  }
 }
-function filterArrangeRows(){
+function filterArrangeRows(foldChanged=false){
  const q=$('arrangeFind').value.trim().toLowerCase()
- const tokens=q.split(/\s+/).filter(Boolean),matches=new Set()
- const chapters=$('arrangeChapters')
- for(const section of chapters.querySelectorAll('.arrange-chapter')){
-  const title=section.querySelector('.arrange-title')?.value||''
+ const tokens=q.split(/\s+/).filter(Boolean),matches=new Set(),visible=new Set()
+ const sections=[...$('arrangeChapters').querySelectorAll('.arrange-chapter')]
+ for(const section of sections){
+  const chapter=arrangeChapter(section.dataset.chapterId),title=chapter?.title||''
+  let match=tokens.every(term=>title.toLowerCase().includes(term))
   for(const row of section.querySelectorAll('.arrange-note')){
    const note=arrange.notesByFile.get(row.dataset.file)
    const info=[title,note?.title,row.dataset.file,note?.type].join(' ').toLowerCase()
-   row.hidden=!tokens.every(term=>info.includes(term))
-   if(!row.hidden)matches.add(row.dataset.file)
+   const found=tokens.every(term=>info.includes(term))
+   row.hidden=!found&&!(q&&chapter.id===arrangeRevealId)
+   if(found){matches.add(row.dataset.file);match=true}
   }
-  section.hidden=!!q&&![...section.querySelectorAll('.arrange-note')].some(row=>!row.hidden)&&!tokens.every(term=>title.toLowerCase().includes(term))
+  if(q&&(match||chapter.id===arrangeRevealId)){
+   visible.add(chapter.id)
+   for(const parent of arrange.chapters)if(isChildPath(title,parent.title))visible.add(parent.id)
+  }
+ }
+ for(const section of sections){
+  const chapter=arrangeChapter(section.dataset.chapterId),title=chapter.title
+  const open=!!q||arrangeOpen.has(chapter.id)
+  section.hidden=q?!visible.has(chapter.id):arrange.chapters.some(parent=>isChildPath(title,parent.title)&&!arrangeOpen.has(parent.id))
+  section.dataset.open=String(open)
+  section.querySelector('.arrange-chapter-body').hidden=!open
+  const fold=section.querySelector('.chapter-fold')
+  fold.setAttribute('aria-expanded',String(open))
+  fold.setAttribute('aria-label',(open?'收起 ':'展开 ')+title)
+  fold.title=q?'搜索期间自动展开章节':(open?'收起本章及子章节':'展开本章')
+  fold.disabled=!!q
  }
  for(const row of $('arrangeCandidates').querySelectorAll('.arrange-note')){
   const note=arrange.notesByFile.get(row.dataset.file),info=[note?.title,row.dataset.file,note?.type,'未编排'].join(' ').toLowerCase()
@@ -1351,7 +1433,7 @@ function filterArrangeRows(){
  $('arrangeFindClear').hidden=!q
  $('arrangeFindStatus').textContent=q?(matches.size?'找到 '+matches.size+' 篇（清空搜索可拖拽）':'没有找到笔记'):'';
  $('arrangeWorkspace').classList.toggle('is-filtering',!!q)
- if(q)destroyArrangeSortables();else if(!arrangeSortables.length)setupArrangeSortables()
+ if(q)destroyArrangeSortables();else if(foldChanged||!arrangeSortables.length)setupArrangeSortables()
 }
 let placement=null;
 function openPlacement(file,sourceId){
@@ -1399,15 +1481,16 @@ function applyPlacement(action){
  if(action!=='remove'){
   if(!target){target={id:freshArrangeId(),title,notes:[]};arrange.chapters.push(target)}
   target.notes.push(file);
+  revealArrangeChapter(target,true)
  }
  $('placeDialog').close();
  arrange.status=action==='remove'?'已从「'+source.title+'」移除，原文保留':(action==='reference'?'已引用到「':(source?'已移动到「':'已放入「'))+target.title+'」';
  markArrangeDirty(false);renderArrange();
- const moved=[...$('arrangeWorkspace').querySelectorAll('.arrange-note:not([hidden])')].find(row=>row.dataset.file===file&&((action==='remove')||row.closest('.arrange-chapter')?.dataset.chapterId===target.id));
+ const moved=[...$('arrangeWorkspace').querySelectorAll('.arrange-note:not([hidden])')].find(row=>!row.closest('[hidden]')&&row.dataset.file===file&&((action==='remove')||row.closest('.arrange-chapter')?.dataset.chapterId===target.id));
  (moved?.querySelector('[data-action=note-place]')||$('arrangeFind')).focus({preventScroll:true});
 }
-$('arrangeFind').addEventListener('input',filterArrangeRows);
-$('arrangeFindClear').addEventListener('click',()=>{$('arrangeFind').value='';filterArrangeRows();$('arrangeFind').focus()});
+$('arrangeFind').addEventListener('input',()=>{arrangeRevealId='';filterArrangeRows()});
+$('arrangeFindClear').addEventListener('click',()=>{$('arrangeFind').value='';arrangeRevealId='';filterArrangeRows();$('arrangeFind').focus()});
 $('placeFind').addEventListener('input',renderPlacementTargets);
 $('placeFind').addEventListener('keydown',event=>{
  if(event.key==='Enter'&&$('placeTargets').querySelectorAll('button').length===1){event.preventDefault();$('placeTargets').querySelector('button').click();$('placeMove').focus()}
